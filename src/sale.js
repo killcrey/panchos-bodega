@@ -8,16 +8,22 @@
 // may be blank = open-ended). Only plain priced products qualify: Offer Based
 // (the buyer names the price), Free, $0 and Services never do.
 
-// The banner's name for the sale changes with the date: Black Friday until
-// the end of Sunday Nov 29, Cyber Monday from Monday Nov 30 00:00 Pacific.
-// (Which products are marked down is still decided per product, above.)
+// The banner's name for the sale changes with the date: "Early Black Friday
+// Savings" until the end of Thursday Nov 26, Black Friday from Fri Nov 27
+// 00:00 Pacific, Cyber Monday from Mon Nov 30 00:00 Pacific. (Which products
+// are marked down, and when, is still decided per product, below.)
+export const BLACK_FRIDAY_STARTS = Date.parse('2026-11-27T00:00:00-08:00')
 export const CYBER_MONDAY_STARTS = Date.parse('2026-11-30T00:00:00-08:00')
 export function saleLabel(now = Date.now()) {
-  return now >= CYBER_MONDAY_STARTS ? 'Cyber Monday Sale' : 'Black Friday Sale'
+  if (now >= CYBER_MONDAY_STARTS) return 'Cyber Monday Sale'
+  if (now >= BLACK_FRIDAY_STARTS) return 'Black Friday Sale'
+  return 'Early Black Friday Savings'
 }
-// Last moment the current label applies (for the "through ..." text).
+// Last moment the current label applies (for the "through ..." text): the next
+// label change, or the sale's own end if that comes first.
 export function labelEndsAt(saleEndsMs, now = Date.now()) {
-  if (now < CYBER_MONDAY_STARTS && (saleEndsMs == null || saleEndsMs > CYBER_MONDAY_STARTS)) return CYBER_MONDAY_STARTS
+  const next = [BLACK_FRIDAY_STARTS, CYBER_MONDAY_STARTS].find((t) => t > now)
+  if (next != null && (saleEndsMs == null || saleEndsMs > next)) return next
   return saleEndsMs
 }
 
