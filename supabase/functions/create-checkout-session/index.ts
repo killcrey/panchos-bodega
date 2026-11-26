@@ -42,7 +42,7 @@ serve(async (req) => {
     const productIds = [...new Set(items.map((i: any) => i.productId))]
     const { data: products, error: productsError } = await supabase
       .from('products')
-      .select('id, title, price_cents, category, stripe_product_id, published, inventory_count, weight_oz, sizes, printful_variant_map, pricing_mode, offer_min_cents, offer_max_cents')
+      .select('id, title, price_cents, category, stripe_product_id, published, inventory_count, weight_oz, sizes, printful_variant_map, pricing_mode, offer_min_cents, offer_max_cents, sale_price_cents, sale_starts_at, sale_ends_at')
       .in('id', productIds)
 
     if (productsError) throw productsError
@@ -80,6 +80,24 @@ const UPCHARGE_SIZES = new Set([
 ])
 function isUpchargeSize(size: string | null | undefined): boolean {
   return !!size && UPCHARGE_SIZES.has(size.trim().toUpperCase())
+}
+
+// Sale pricing. Mirrors src/sale.js's activeSale; this is the copy that
+// actually decides what gets charged, so the client can never claim a sale.
+// Only plain priced products qualify (never Offer Based / Free / Services),
+// and only between sale_starts_at and sale_ends_at (either may be null).
+function saleBaseCents(product: any, nowMs: number): number {
+  const sale = product.sale_price_cents
+  const regular = product.price_cents
+  if (!Number.isInteger(sale) || sale <= 0) return regular
+  if (!Number.isInteger(regular) || sale >= regular) return regular
+  if ((product.pricing_mode || 'standard') !== 'standard') return regular
+  if (product.category === 'services') return regular
+  const starts = product.sale_starts_at ? Date.parse(product.sale_starts_at) : null
+  const ends = product.sale_ends_at ? Date.parse(product.sale_ends_at) : null
+  if (starts != null && !Number.isNaN(starts) && nowMs < starts) return regular
+  if (ends != null && !Number.isNaN(ends) && nowMs >= ends) return regular
+  return sale
 }
 
 // Audit finding (AUDIT.md Pass 1 LOW): each cart line is packed as
@@ -181,7 +199,7 @@ function truncateForMetadata(value: string, maxLen: number): string {
       // Offer Based never trusts the client's chosen amount outright — it's
       // clamped to the admin-set bounds server-side, same "never trust the
       // client" discipline as the size upcharge just below.
-      let baseAmountCents = product.price_cents
+      let baseAmountCents = saleBaseCents(product, Date.now())
       if (product.pricing_mode === 'offer_based') {
         const min = product.offer_min_cents ?? 100
         const max = product.offer_max_cents ?? 100000

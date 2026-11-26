@@ -5,6 +5,7 @@ import { PLAYER_ARTIST, isAudioUrl, slugify, getPlayableTracks, findTrackBySlug,
 import { SHARE_ICON_SVG, openShareMenu, initShareMenu } from './share.js'
 import { watchPlays } from './playlog.js'
 import { initInAppBrowserNotice } from './inapp.js'
+import { SALE_LABEL, activeSale, formatUsd, formatSaleEnd } from './sale.js'
 
 const supabaseUrl = import.meta.env.VITE_SUPABASE_URL
 const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY
@@ -118,7 +119,7 @@ function renderAdminInventoryItem(listEl, product) {
   const priceLabel =
     pricingMode === 'offer_based' ? `OFFER${product.offer_min_cents != null ? ` $${(product.offer_min_cents / 100).toFixed(2)}+` : ''}` :
     isService && isFree ? 'CUSTOM PRICING' :
-    isFree ? 'FREE' : `$${((product.price_cents || 0) / 100).toFixed(2)}`
+    isFree ? 'FREE' : `$${((product.price_cents || 0) / 100).toFixed(2)}${product.sale_price_cents ? ` (SALE $${(product.sale_price_cents / 100).toFixed(2)}${activeSale(product) ? ' LIVE' : ''})` : ''}`
   item.innerHTML = `
     <div class="inventory-item-info">
       <div class="inventory-item-title">${product.title || 'Untitled'}</div>
@@ -1144,6 +1145,43 @@ const PAUSE_ICON_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" 
 const PREV_ICON_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="5" width="2.4" height="14" rx="1"/><path d="M19 6.1v11.8a1 1 0 0 1-1.55.83L9.3 12.83a1 1 0 0 1 0-1.66l8.15-5.9A1 1 0 0 1 19 6.1z"/></svg>'
 const NEXT_ICON_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="16.6" y="5" width="2.4" height="14" rx="1"/><path d="M5 6.1v11.8a1 1 0 0 0 1.55.83l8.15-5.9a1 1 0 0 0 0-1.66l-8.15-5.9A1 1 0 0 0 5 6.1z"/></svg>'
 
+// The price shown to shoppers. During a sale: the marked-down price, the
+// regular price struck through, and a percent-off badge. Otherwise the plain
+// price. Display only - create-checkout-session decides what is charged.
+function saleAwarePriceHTML(product) {
+  const sale = activeSale(product)
+  if (!sale) return formatUsd(product.price_cents || 0)
+  return `<span class="sale-price">${formatUsd(sale.salePriceCents)}</span> <s class="sale-was">${formatUsd(sale.regularCents)}</s> <span class="sale-badge">${sale.percentOff}% OFF</span>`
+}
+
+// datetime-local inputs speak the browser's local time; the database stores
+// timestamptz. These two convert between them.
+function isoToLocalInput(iso) {
+  if (!iso) return ''
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return ''
+  const p = (n) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`
+}
+function localInputToIso(value) {
+  if (!value) return null
+  const d = new Date(value)
+  return Number.isNaN(d.getTime()) ? null : d.toISOString()
+}
+
+// Site-wide strip shown while any product has a live sale; names the
+// earliest end date. Hidden (and empty) otherwise.
+function updateSaleBanner(products) {
+  const el = document.getElementById('sale-banner')
+  if (!el) return
+  const live = (products || []).map((p) => activeSale(p)).filter(Boolean)
+  if (live.length === 0) { el.hidden = true; el.textContent = ''; return }
+  const ends = live.map((s) => s.endsAt).filter((e) => e != null)
+  const through = ends.length ? ` - through ${formatSaleEnd(Math.min(...ends) - 1000)}` : ''
+  el.textContent = `${SALE_LABEL}${through}`
+  el.hidden = false
+}
+
 function computeProductFlags(product) {
   const isFree = (product.price_cents || 0) === 0
   const isSoldOut = product.inventory_count != null && product.inventory_count <= 0
@@ -1175,7 +1213,7 @@ function renderProductMarkup(product, flags, { linkTitle = true, truncateDescrip
     pricingMode === 'free' ? 'FREE' :
     isService ? (isFree ? 'Custom Pricing' : `Starting at $${(product.price_cents / 100).toFixed(2)}`) :
     pricingMode === 'offer_based' ? (product.offer_min_cents != null ? `From $${(product.offer_min_cents / 100).toFixed(2)}` : 'Name Your Price') :
-    (isFree ? 'FREE' : `$${(product.price_cents / 100).toFixed(2)}`)
+    (isFree ? 'FREE' : saleAwarePriceHTML(product))
   const availableImages = productImages(product)
 
   // The card face only ever shows the first photo — flipping through the
@@ -2229,6 +2267,9 @@ function openEditModal(product) {
   editSlugInput.dataset.touched = product.slug ? 'true' : 'false'
   document.getElementById('edit-price').value = product.price_cents != null ? (product.price_cents / 100).toFixed(2) : ''
   document.getElementById('edit-inventory').value = product.inventory_count != null ? product.inventory_count : ''
+  document.getElementById('edit-sale-price').value = product.sale_price_cents != null ? (product.sale_price_cents / 100).toFixed(2) : ''
+  document.getElementById('edit-sale-starts').value = isoToLocalInput(product.sale_starts_at)
+  document.getElementById('edit-sale-ends').value = isoToLocalInput(product.sale_ends_at)
   document.getElementById('edit-stripe-product-id').value = product.stripe_product_id || ''
   document.getElementById('edit-description').value = product.description || ''
   document.getElementById('edit-category').value = product.category || ''
@@ -3400,6 +3441,12 @@ function initAdminPortal() {
         : null
       const inventoryRaw = document.getElementById('edit-inventory').value.trim()
       const inventoryCount = inventoryRaw === '' ? null : parseInt(inventoryRaw, 10)
+      const salePriceRaw = document.getElementById('edit-sale-price').value.trim()
+      const salePriceCents = salePriceRaw === '' ? null : Math.round(parseFloat(salePriceRaw) * 100)
+      if (salePriceCents != null && (!Number.isFinite(salePriceCents) || salePriceCents <= 0)) throw new Error('Sale price must be more than $0 (or blank for no sale).')
+      const saleStartsAt = localInputToIso(document.getElementById('edit-sale-starts').value)
+      const saleEndsAt = localInputToIso(document.getElementById('edit-sale-ends').value)
+      if (saleStartsAt && saleEndsAt && Date.parse(saleEndsAt) <= Date.parse(saleStartsAt)) throw new Error('Sale end must be after sale start.')
       const stripeProductId = document.getElementById('edit-stripe-product-id').value.trim() || null
       const stripeUrl = document.getElementById('edit-stripe-url').value.trim() || null
       const published = document.getElementById('edit-published').checked
@@ -3458,6 +3505,9 @@ function initAdminPortal() {
         weight_oz: weightOz,
         printful_variant_map: printfulVariantMap,
         inventory_count: inventoryCount,
+        sale_price_cents: salePriceCents,
+        sale_starts_at: saleStartsAt,
+        sale_ends_at: saleEndsAt,
         stripe_product_id: stripeProductId,
         cover_art_url: coverUrl,
         image_2_url: image2Url,
@@ -3964,7 +4014,7 @@ async function loadBodega() {
   // it in a public API response makes it discoverable by anyone, with no
   // relationship to the product's current (possibly since-changed) price.
   const { data: products, error } = await supabase.from('products').select(
-    'id, title, type, price_cents, cover_art_url, image_2_url, image_3_url, gallery_images, description, sizes, audio_preview_url, tracklist_snippets, download_files, category, published, coming_soon, inventory_count, weight_oz, domestic_shipping_cents, international_shipping_cents, printful_variant_map, landing_slot, slug, pricing_mode, offer_min_cents, offer_max_cents, created_at, featured_order'
+    'id, title, type, price_cents, cover_art_url, image_2_url, image_3_url, gallery_images, description, sizes, audio_preview_url, tracklist_snippets, download_files, category, published, coming_soon, inventory_count, weight_oz, domestic_shipping_cents, international_shipping_cents, printful_variant_map, landing_slot, slug, pricing_mode, offer_min_cents, offer_max_cents, created_at, featured_order, sale_price_cents, sale_starts_at, sale_ends_at'
   ).eq('published', true)
 
   if (error) {
@@ -3982,6 +4032,7 @@ async function loadBodega() {
   // after this function's own `products` local has gone out of scope) can
   // still resolve a URL back to a product.
   allProducts = products
+  updateSaleBanner(products)
 
   storeGrid.innerHTML = ''
   
@@ -4477,7 +4528,7 @@ function renderLandingDetail(product) {
   const formattedPrice =
     product.category === 'services' ? (isFree ? 'Custom Pricing' : `Starting at $${((product.price_cents || 0) / 100).toFixed(2)}`) :
     pricingMode === 'offer_based' ? (product.offer_min_cents != null ? `From $${(product.offer_min_cents / 100).toFixed(2)}` : 'Name Your Price') :
-    isFree ? 'FREE' : `$${((product.price_cents || 0) / 100).toFixed(2)}`
+    isFree ? 'FREE' : saleAwarePriceHTML(product)
 
   ensureLandingDetailSkeleton(detail)
   document.getElementById('landing-detail-text').innerHTML = `

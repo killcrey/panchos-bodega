@@ -2385,6 +2385,11 @@
       /* ADMIN ON A PHONE (<= 768px): a menu of big tiles; tapping one shows that
          section full screen (page scroll, no nested scroll box) with a Back bar.
          Above 768px none of this applies and the tab strip works as before. */
+      .sale-price { color: #00ffcc; font-weight: bold; }
+      .sale-was { color: #888; font-weight: normal; }
+      .sale-badge { display: inline-block; margin-left: 0.2rem; padding: 0.05rem 0.35rem; background: #e8b923; color: #000; font-size: 0.85em; font-weight: bold; letter-spacing: 1px; border-radius: 2px; }
+      .sale-banner { background: #e8b923; color: #000; text-align: center; font-size: 0.7rem; font-weight: bold; letter-spacing: 2px; text-transform: uppercase; padding: 0.55rem 1rem; }
+      .sale-banner[hidden] { display: none; }
       #admin-menu, #admin-section-bar { display: none; }
       .vip-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; }
       @media (max-width: 768px) {
@@ -2719,6 +2724,7 @@
         🛒<span id="cart-count" class="cart-count" data-empty="true">0</span>
       </button>
     </div>
+    <div id="sale-banner" class="sale-banner" hidden></div>
 
     <div id="landing-view">
       <div class="landing-grid">
@@ -3224,6 +3230,14 @@
               <div id="edit-inventory-group">
                 <input type="number" id="edit-inventory" class="admin-input" placeholder="Inventory Count (optional)" step="1" min="0">
                 <p class="field-hint">Leave blank for unlimited stock. Set a number to auto-track it — the storefront shows SOLD OUT once it hits 0.</p>
+              </div>
+              <div id="edit-sale-group">
+                <input type="number" id="edit-sale-price" class="admin-input" placeholder="Sale Price (USD, optional)" step="0.01" min="0.01">
+                <label class="field-hint" for="edit-sale-starts">Sale starts (your local time, blank = already started)</label>
+                <input type="datetime-local" id="edit-sale-starts" class="admin-input">
+                <label class="field-hint" for="edit-sale-ends">Sale ends (your local time, blank = no end)</label>
+                <input type="datetime-local" id="edit-sale-ends" class="admin-input">
+                <p class="field-hint">Leave the sale price blank for no sale. The sale price must be below the regular price, and it switches on and off by itself at the times above. Doesn't apply to Offer Based, Free or Services.</p>
               </div>
               <input type="hidden" id="edit-stripe-product-id">
               <textarea id="edit-description" class="admin-input" placeholder="Description" maxlength="400" required></textarea>

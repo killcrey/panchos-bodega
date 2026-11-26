@@ -1,6 +1,8 @@
 // Client-side cart, persisted in localStorage so it survives a reload.
 // Free ($0) items never go through here — they stay on the existing
 // email-capture download flow, which has nothing to do with Stripe checkout.
+import { basePriceCents as salePriceOrRegular } from './sale.js'
+
 const CART_STORAGE_KEY = 'bodegaCart'
 
 // Oversized apparel (2XL and up) costs more to print/stock — passed through
@@ -63,7 +65,7 @@ export function addToCart(product, { size = null, quantity = 1, offerAmountCents
       ? (product.printful_variant_map[size || 'default']?.syncVariantId || null)
       : null
 
-    const basePriceCents = offerAmountCents != null ? offerAmountCents : product.price_cents
+    const basePriceCents = offerAmountCents != null ? offerAmountCents : salePriceOrRegular(product)
 
     cart.push({
       key,
