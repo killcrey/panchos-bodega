@@ -2388,7 +2388,10 @@
       .sale-price { color: #00ffcc; font-weight: bold; }
       .sale-was { color: #888; font-weight: normal; }
       .sale-badge { display: inline-block; margin-left: 0.2rem; padding: 0.05rem 0.35rem; background: #e8b923; color: #000; font-size: 0.85em; font-weight: bold; letter-spacing: 1px; border-radius: 2px; }
-      .sale-banner { background: #e8b923; color: #000; text-align: center; font-size: 0.7rem; font-weight: bold; letter-spacing: 2px; text-transform: uppercase; padding: 0.55rem 1rem; }
+      .sale-banner { background: #e8b923; color: #000; text-align: center; font-size: 0.75rem; font-weight: bold; letter-spacing: 2px; text-transform: uppercase; padding: 0.6rem 1rem; animation: saleFlash 1.2s steps(1, end) infinite; }
+      /* Slow two-colour flash (under 1 Hz, nowhere near strobe speed). */
+      @keyframes saleFlash { 0% { background: #e8b923; color: #000; } 50% { background: #00ffcc; color: #000; } }
+      @media (prefers-reduced-motion: reduce) { .sale-banner { animation: none; } }
       .sale-banner[hidden] { display: none; }
       #admin-menu, #admin-section-bar { display: none; }
       .vip-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; }

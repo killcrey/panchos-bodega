@@ -5,7 +5,7 @@ import { PLAYER_ARTIST, isAudioUrl, slugify, getPlayableTracks, findTrackBySlug,
 import { SHARE_ICON_SVG, openShareMenu, initShareMenu } from './share.js'
 import { watchPlays } from './playlog.js'
 import { initInAppBrowserNotice } from './inapp.js'
-import { SALE_LABEL, activeSale, formatUsd, formatSaleEnd } from './sale.js'
+import { saleLabel, labelEndsAt, activeSale, formatUsd, formatSaleEnd } from './sale.js'
 
 const supabaseUrl = import.meta.env.VITE_SUPABASE_URL
 const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY
@@ -1177,10 +1177,15 @@ function updateSaleBanner(products) {
   const live = (products || []).map((p) => activeSale(p)).filter(Boolean)
   if (live.length === 0) { el.hidden = true; el.textContent = ''; return }
   const ends = live.map((s) => s.endsAt).filter((e) => e != null)
-  const through = ends.length ? ` - through ${formatSaleEnd(Math.min(...ends) - 1000)}` : ''
-  el.textContent = `${SALE_LABEL}${through}`
+  const endMs = labelEndsAt(ends.length ? Math.min(...ends) : null)
+  const best = Math.max(...live.map((s) => s.percentOff))
+  const through = endMs != null ? ` • through ${formatSaleEnd(endMs - 1000)}` : ''
+  el.textContent = `${saleLabel()} • up to ${best}% off${through}`
   el.hidden = false
 }
+// The strip changes from Black Friday to Cyber Monday (and disappears when the
+// sale ends) while a tab is left open, so re-check it every minute.
+setInterval(() => { if (allProducts && allProducts.length) updateSaleBanner(allProducts) }, 60000)
 
 function computeProductFlags(product) {
   const isFree = (product.price_cents || 0) === 0
