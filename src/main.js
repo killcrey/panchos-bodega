@@ -926,7 +926,14 @@ async function loadAdminOrders() {
       : (order.product_title || 'Order')
 
     const statusLabel = order.label_status === 'purchased' ? 'Label Ready' : order.label_status === 'failed' ? 'Label Failed' : 'Label Pending'
-    const printfulStatusLabel = order.printful_order_status === 'submitted' ? 'Printful Submitted' : order.printful_order_status === 'failed' ? 'Printful Failed' : 'Printful Pending'
+    // printful_order_status is Printful's real status, kept current by the
+    // printful-sync function ('submitted' only on rows from before it existed).
+    const PRINTFUL_STATUS_LABELS = {
+      submitted: 'Printful Submitted', draft: 'Printful DRAFT - not sent', pending: 'Printful Pending', inprocess: 'Printful In Process',
+      partial: 'Printful Partly Shipped', fulfilled: 'Printful Fulfilled', onhold: 'Printful ON HOLD', canceled: 'Printful Canceled', failed: 'Printful Failed',
+    }
+    const printfulStatusLabel = PRINTFUL_STATUS_LABELS[order.printful_order_status] || 'Printful Pending'
+    const printfulNeedsAttention = ['failed', 'draft', 'onhold', 'canceled'].includes(order.printful_order_status)
 
     item.innerHTML = `
       <div class="order-item-title">${itemsSummary}</div>
@@ -936,7 +943,7 @@ async function loadAdminOrders() {
         ${order.shipping_service ? `<br><strong>Service:</strong> ${order.shipping_service}` : ''}
         ${order.tracking_number ? `<br><strong>Tracking:</strong> ${order.tracking_number}` : ''}
         ${hasShippoLabel && order.label_status === 'failed' && order.label_error ? `<br><strong>Label Error:</strong> ${order.label_error}` : ''}
-        ${hasPrintful && order.printful_order_status === 'failed' && order.printful_order_error ? `<br><strong>Printful Error:</strong> ${order.printful_order_error}` : ''}
+        ${hasPrintful && printfulNeedsAttention && order.printful_order_error ? `<br><strong>Printful Error:</strong> ${order.printful_order_error}` : ''}
         ${hasPrintful && order.printful_order_id ? `<br><strong>Printful Order:</strong> #${order.printful_order_id}` : ''}
         ${order.oversold_items ? `<br><strong style="color: #ff4d4d;">Oversold:</strong> ${order.oversold_items} — paid for, but stock was already gone by the time this cleared. Handle manually (refund or backorder).` : ''}
         ${order.refund_status ? `<br><strong>Refund:</strong> ${order.refund_status === 'refunded' ? 'Fully refunded' : 'Partially refunded'}${order.refunded_amount_cents ? ` ($${(order.refunded_amount_cents / 100).toFixed(2)})` : ''}` : ''}
@@ -952,7 +959,7 @@ async function loadAdminOrders() {
           ? `<a href="${order.label_url}" target="_blank" rel="noopener noreferrer">Print Label</a>`
           : `<button type="button" class="buy-label-btn">${order.label_status === 'failed' ? 'Retry Label' : 'Buy Label'}</button>`
         ) : ''}
-        ${hasPrintful && order.printful_order_status === 'failed' ? `<button type="button" class="retry-printful-btn">Retry Printful Order</button>` : ''}
+        ${hasPrintful && order.printful_order_status === 'failed' && !order.printful_order_id ? `<button type="button" class="retry-printful-btn">Retry Printful Order</button>` : ''}
         ${order.tracking_url ? `<a href="${order.tracking_url}" target="_blank" rel="noopener noreferrer">Track</a>` : ''}
         ${hasShipping ? `<button type="button" class="edit-address-btn">Edit Address</button>` : ''}
         ${hasShipping ? `<button type="button" class="mark-shipped-btn">Mark Shipped</button>` : ''}

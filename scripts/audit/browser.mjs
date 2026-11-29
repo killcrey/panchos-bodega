@@ -6,6 +6,15 @@ import { check, pass, fail, warn, skip, section } from './lib.mjs'
 
 const STRIPE_HOST = /checkout\.stripe\.com/
 
+// What a buyer is charged for the item right now (sale-aware). Mirrors src/sale.js.
+function effectiveCents(p) {
+  const now = Date.now(), s = p.sale_price_cents
+  if (!Number.isInteger(s) || s <= 0 || s >= p.price_cents) return p.price_cents
+  if (p.sale_starts_at && now < Date.parse(p.sale_starts_at)) return p.price_cents
+  if (p.sale_ends_at && now >= Date.parse(p.sale_ends_at)) return p.price_cents
+  return s
+}
+
 export async function runBrowserAudit({ site, env, ctx }) {
   const products = ctx.products || []
   if (!products.length) { skip('browser', 'browser audit', 'no product list from API phase'); return }
@@ -157,7 +166,7 @@ export async function runBrowserAudit({ site, env, ctx }) {
       await pg.waitForTimeout(3000)
       const body = (await pg.locator('body').innerText()).replace(/\s+/g, ' ')
       const total = parseFloat((body.match(/\$\s?([0-9]+\.[0-9]{2})/) || [])[1])
-      check('checkout', `${label}: lands on Stripe checkout with a shipping line and a total above the item price`, STRIPE_HOST.test(pg.url()) && (mobile || /shipping/i.test(body)) && total > prod.price_cents / 100, body.slice(0, 120))
+      check('checkout', `${label}: lands on Stripe checkout with a shipping line and a total above the item price`, STRIPE_HOST.test(pg.url()) && (mobile || /shipping/i.test(body)) && total > effectiveCents(prod) / 100, body.slice(0, 120))
       const sid = pg.url().match(/(cs_live_[A-Za-z0-9]+)/)?.[1]
       if (sid) ctx.sessions.push(sid)
       await pg.context().close()

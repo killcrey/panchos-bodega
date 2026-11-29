@@ -2485,9 +2485,24 @@
         border-color: #b8291f;
       }
 
-      .order-status-badge.status-submitted {
+      .order-status-badge.status-submitted,
+      .order-status-badge.status-inprocess,
+      .order-status-badge.status-partial {
         color: #00ffcc;
         border-color: #00ffcc;
+      }
+
+      /* Printful says the order needs a human: not sent / held / canceled. */
+      .order-status-badge.status-draft,
+      .order-status-badge.status-onhold,
+      .order-status-badge.status-canceled {
+        color: #ff4d4d;
+        border-color: #b8291f;
+      }
+
+      .order-status-badge.status-fulfilled {
+        color: #b19cd9;
+        border-color: #b19cd9;
       }
 
       .order-status-badge.status-shipped {
