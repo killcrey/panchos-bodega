@@ -76,7 +76,7 @@ serve(async (req) => {
       throw new Error('Printful is not configured yet.')
     }
 
-    const res = await fetchWithTimeout('https://api.printful.com/orders', {
+    const res = await fetchWithTimeout('https://api.printful.com/orders?confirm=1', {
       method: 'POST',
       headers: { 'Authorization': `Bearer ${printfulKey}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -90,8 +90,9 @@ serve(async (req) => {
           zip: order.shipping_zip,
         },
         items: printfulItems,
-        // Sent straight to production — this order is already paid for.
-        confirm: true,
+        // (Sent straight to production via the ?confirm=1 query param above — this
+        // order is already paid for. A `confirm` field in this JSON body is NOT
+        // honored by Printful, which left every order sitting as a Draft.)
       })
     })
     const body = await res.json()
