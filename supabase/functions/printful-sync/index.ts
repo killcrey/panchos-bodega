@@ -8,11 +8,12 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2"
 //      Printful's API with our key, so a forged call can at worst cause one
 //      harmless lookup. (Printful webhooks carry no signature, only the secret
 //      we put in the URL.)
-//   2. Safety-net sync  POST ?mode=sync   (pg_cron every 6 hours, see the migration).
+//   2. Safety-net sync  POST ?mode=sync&s=<secret>   (pg_cron every 6 hours, see the migration).
 //      Exits right away, with no Printful calls, when there is no unfinished
 //      Printful order. Throttled to once per order per 10 minutes, so it is safe
 //      if someone else calls it.
 //   3. One-time setup   POST ?mode=register&s=<secret>  registers the webhook.
+// All three require the secret (fail closed); status is always re-fetched from Printful.
 // For every order it fetches it: writes the real status + tracking, CONFIRMS a
 // Draft (an order that was never released to production), and emails the owner
 // once per problem status (failed / onhold / canceled / still-draft), plus once
@@ -162,11 +163,15 @@ serve(async (req) => {
     const key = Deno.env.get('PRINTFUL_API_KEY')
     if (!key) return json({ error: 'Printful is not configured yet.' }, 500)
 
+    // Fails closed: every entry point (webhook, sync, register) needs the shared
+    // secret, so nobody can trigger a sync or an auto-confirm without it.
+    if (!secret) return json({ error: 'printful-sync is not configured yet (PRINTFUL_WEBHOOK_SECRET).' }, 500)
+    if (given !== secret) return json({ error: 'Not allowed.' }, 401)
+
     const supabase = createClient(Deno.env.get('SUPABASE_URL') ?? '', Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '')
 
-    // One-time: register the webhook with Printful. Needs the secret.
+    // One-time: register the webhook with Printful.
     if (mode === 'register') {
-      if (!secret || given !== secret) return json({ error: 'Not allowed.' }, 401)
       const target = `${Deno.env.get('SUPABASE_URL')}/functions/v1/printful-sync?s=${encodeURIComponent(secret)}`
       const r = await printful('/webhooks', key, { method: 'POST', body: JSON.stringify({ url: target, types: WEBHOOK_TYPES }) })
       return json({ ok: r.ok, http: r.status, types: r.body?.result?.types ?? null, error: r.ok ? null : (r.body?.error?.message || r.body?.result || 'Printful rejected the webhook.') }, r.ok ? 200 : 502)
@@ -174,7 +179,6 @@ serve(async (req) => {
 
     // Printful webhook (a poke for ONE order).
     if (req.method === 'POST' && mode !== 'sync') {
-      if (secret && given !== secret) return json({ error: 'Not allowed.' }, 401)
       let payload: any = null
       try { payload = await req.json() } catch { /* ignore */ }
       const pfId = payload?.data?.order?.id

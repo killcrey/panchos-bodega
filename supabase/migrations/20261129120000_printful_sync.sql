@@ -7,8 +7,12 @@ alter table public.orders
   add column if not exists printful_alerted_status text;
 
 -- Safety-net sync every 6 hours (the webhook is the primary path; this only
--- catches missed webhooks and auto-confirms stuck drafts). The function needs no JWT (verify_jwt = false) and throttles
--- itself, so the schedule carries no secret. Project URL is public.
+-- catches missed webhooks and auto-confirms stuck drafts). The function takes no
+-- JWT (verify_jwt = false) but REQUIRES the shared secret (?s=). The secret is NOT
+-- in this file: the cron command reads it from Supabase Vault at run time, so
+-- after the migration the owner stores it once:
+--   select vault.create_secret('<same value as PRINTFUL_WEBHOOK_SECRET>', 'printful_sync_secret');
+-- Until that exists the URL is null and the job does nothing.
 create extension if not exists pg_cron;
 create extension if not exists pg_net;
 
@@ -31,7 +35,8 @@ select cron.schedule(
   '7 */6 * * *',
   $cron$
   select net.http_post(
-    url := 'https://defanfglngsszhyurpfn.supabase.co/functions/v1/printful-sync?mode=sync',
+    url := 'https://defanfglngsszhyurpfn.supabase.co/functions/v1/printful-sync?mode=sync&s=' ||
+           (select decrypted_secret from vault.decrypted_secrets where name = 'printful_sync_secret' limit 1),
     headers := '{"Content-Type": "application/json"}'::jsonb,
     body := '{}'::jsonb,
     timeout_milliseconds := 30000
