@@ -962,7 +962,7 @@ async function loadAdminOrders() {
         ${hasPrintful && order.printful_order_status === 'failed' && !order.printful_order_id ? `<button type="button" class="retry-printful-btn">Retry Printful Order</button>` : ''}
         ${order.tracking_url ? `<a href="${order.tracking_url}" target="_blank" rel="noopener noreferrer">Track</a>` : ''}
         ${hasShipping ? `<button type="button" class="edit-address-btn">Edit Address</button>` : ''}
-        ${hasShipping ? `<button type="button" class="mark-shipped-btn">Mark Shipped</button>` : ''}
+        ${/* Printful-only orders close themselves: printful-sync sets fulfilled_at when Printful ships. */ hasShipping && !(hasPrintful && !hasShippoLabel) ? `<button type="button" class="mark-shipped-btn">Mark Shipped</button>` : ''}
       </div>
       ${hasShipping ? `
         <div class="order-address-edit" style="display: none; margin-top: 0.6rem; padding-top: 0.6rem; border-top: 1px solid rgba(255,255,255,0.15);">
