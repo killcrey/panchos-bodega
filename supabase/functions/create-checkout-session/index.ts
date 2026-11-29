@@ -82,6 +82,22 @@ function isUpchargeSize(size: string | null | undefined): boolean {
   return !!size && UPCHARGE_SIZES.has(size.trim().toUpperCase())
 }
 
+// Printful adds a flat per-ORDER "shipping surcharge" (carrier peak season,
+// currently $0.40, US destinations) on top of the rate its /shipping/rates API
+// returns, and bills it to us at order time. Without passing it on, every
+// Printful order cost us that 40 cents out of pocket (seen on the first real
+// order, 2026-11-29: rate $4.95 quoted, $4.95 + $0.40 charged). Printful says
+// the 2026 season runs 2026-10-15 to 2027-01-17 (re-check each year). Mirrored
+// in get-shipping-rates and create-checkout-session; keep the two in step.
+const PRINTFUL_HOLIDAY_SURCHARGE_CENTS = 40
+const PRINTFUL_SURCHARGE_START = Date.parse('2026-10-15T00:00:00-07:00')
+const PRINTFUL_SURCHARGE_END = Date.parse('2027-01-18T00:00:00-08:00') // exclusive
+function printfulSurchargeCents(country: string | null | undefined): number {
+  const now = Date.now()
+  if (country && country.toUpperCase() !== 'US') return 0
+  return now >= PRINTFUL_SURCHARGE_START && now < PRINTFUL_SURCHARGE_END ? PRINTFUL_HOLIDAY_SURCHARGE_CENTS : 0
+}
+
 // Sale pricing. Mirrors src/sale.js's activeSale; this is the copy that
 // actually decides what gets charged, so the client can never claim a sale.
 // Only plain priced products qualify (never Offer Based / Free / Services),
@@ -313,7 +329,7 @@ function truncateForMetadata(value: string, maxLen: number): string {
         if (!pfRateRes.ok || !matchedRate) {
           throw new Error('That shipping option is no longer available. Please pick a rate again.')
         }
-        shippingAmountCents += Math.round(parseFloat(matchedRate.rate) * 100)
+        shippingAmountCents += Math.round(parseFloat(matchedRate.rate) * 100) + printfulSurchargeCents(toAddress?.country)
         labelParts.push('Standard Shipping')
         metadata.printful_shipping_rate_id = printfulRateId
       }

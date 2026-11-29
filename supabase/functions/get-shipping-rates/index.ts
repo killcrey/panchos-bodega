@@ -67,6 +67,22 @@ async function fetchShippoRates(toAddress: any, totalWeightOz: number, shippoKey
     .slice(0, 6)
 }
 
+// Printful adds a flat per-ORDER "shipping surcharge" (carrier peak season,
+// currently $0.40, US destinations) on top of the rate its /shipping/rates API
+// returns, and bills it to us at order time. Without passing it on, every
+// Printful order cost us that 40 cents out of pocket (seen on the first real
+// order, 2026-11-29: rate $4.95 quoted, $4.95 + $0.40 charged). Printful says
+// the 2026 season runs 2026-10-15 to 2027-01-17 (re-check each year). Mirrored
+// in get-shipping-rates and create-checkout-session; keep the two in step.
+const PRINTFUL_HOLIDAY_SURCHARGE_CENTS = 40
+const PRINTFUL_SURCHARGE_START = Date.parse('2026-10-15T00:00:00-07:00')
+const PRINTFUL_SURCHARGE_END = Date.parse('2027-01-18T00:00:00-08:00') // exclusive
+function printfulSurchargeCents(country: string | null | undefined): number {
+  const now = Date.now()
+  if (country && country.toUpperCase() !== 'US') return 0
+  return now >= PRINTFUL_SURCHARGE_START && now < PRINTFUL_SURCHARGE_END ? PRINTFUL_HOLIDAY_SURCHARGE_CENTS : 0
+}
+
 async function fetchPrintfulRates(toAddress: any, printfulItems: { variant_id: number; quantity: number }[], printfulKey: string) {
   const res = await fetch('https://api.printful.com/shipping/rates', {
     method: 'POST',
@@ -89,7 +105,8 @@ async function fetchPrintfulRates(toAddress: any, printfulItems: { variant_id: n
     id: rate.id,
     provider: '',
     service: (rate.name || rate.id || 'Shipping').replace(/\s*\(Estimated delivery:.*\)\s*/i, '').trim(),
-    amount: parseFloat(rate.rate),
+    // The surcharge is per order, and every rate option carries it once.
+    amount: parseFloat(rate.rate) + printfulSurchargeCents(toAddress?.country) / 100,
     estimatedDays: rate.maxDeliveryDays ?? rate.minDeliveryDays ?? null,
   })).sort((a: any, b: any) => a.amount - b.amount)
 }
