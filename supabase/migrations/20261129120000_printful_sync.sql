@@ -6,21 +6,29 @@ alter table public.orders
   add column if not exists printful_status_checked_at timestamptz,
   add column if not exists printful_alerted_status text;
 
--- Hourly sync. The function needs no JWT (verify_jwt = false) and throttles
+-- Safety-net sync every 6 hours (the webhook is the primary path; this only
+-- catches missed webhooks and auto-confirms stuck drafts). The function needs no JWT (verify_jwt = false) and throttles
 -- itself, so the schedule carries no secret. Project URL is public.
 create extension if not exists pg_cron;
 create extension if not exists pg_net;
 
 do $$
 begin
-  perform cron.unschedule('printful-sync-hourly');
+  perform cron.unschedule('printful-sync-hourly'); -- name used in an earlier draft
+exception when others then
+  null;
+end $$;
+
+do $$
+begin
+  perform cron.unschedule('printful-sync-6h');
 exception when others then
   null; -- not scheduled yet
 end $$;
 
 select cron.schedule(
-  'printful-sync-hourly',
-  '7 * * * *',
+  'printful-sync-6h',
+  '7 */6 * * *',
   $cron$
   select net.http_post(
     url := 'https://defanfglngsszhyurpfn.supabase.co/functions/v1/printful-sync?mode=sync',

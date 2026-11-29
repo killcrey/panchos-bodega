@@ -8,8 +8,10 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2"
 //      Printful's API with our key, so a forged call can at worst cause one
 //      harmless lookup. (Printful webhooks carry no signature, only the secret
 //      we put in the URL.)
-//   2. Hourly sync      POST ?mode=sync   (pg_cron, see the migration). Throttled
-//      to once per order per 10 minutes, so it is safe if someone else calls it.
+//   2. Safety-net sync  POST ?mode=sync   (pg_cron every 6 hours, see the migration).
+//      Exits right away, with no Printful calls, when there is no unfinished
+//      Printful order. Throttled to once per order per 10 minutes, so it is safe
+//      if someone else calls it.
 //   3. One-time setup   POST ?mode=register&s=<secret>  registers the webhook.
 // For every order it fetches it: writes the real status + tracking, CONFIRMS a
 // Draft (an order that was never released to production), and emails the owner
@@ -182,7 +184,7 @@ serve(async (req) => {
       return json({ ok: true, result: await syncOrder(supabase, rows[0], key) })
     }
 
-    // Hourly sync.
+    // Safety-net sync.
     const cutoff = new Date(Date.now() - THROTTLE_MS).toISOString()
     const { data: rows, error } = await supabase
       .from('orders')
