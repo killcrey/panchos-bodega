@@ -167,6 +167,8 @@ async function submitPrintfulOrder(
       method: 'POST',
       headers: { 'Authorization': `Bearer ${printfulKey}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({
+        // Our order id: lets Printful refuse a duplicate of this same order.
+        external_id: String(orderId).slice(0, 32),
         recipient: {
           name: recipient.name,
           address1: recipient.street1,

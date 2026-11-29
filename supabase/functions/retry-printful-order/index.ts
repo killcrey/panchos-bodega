@@ -63,6 +63,13 @@ serve(async (req) => {
       throw new Error('Order not found.')
     }
 
+    // Orders are now confirmed to production the moment they're created, so a
+    // second submission would be a real duplicate order, not a harmless draft.
+    // Only an order that never made it to Printful may be retried.
+    if (order.printful_order_id != null || order.printful_order_status === 'submitted') {
+      throw new Error('This order was already sent to Printful. Check it in the Printful dashboard instead of retrying.')
+    }
+
     const printfulItems = (order.order_items || [])
       .filter((it: any) => it.printful_sync_variant_id != null)
       .map((it: any) => ({ sync_variant_id: it.printful_sync_variant_id, quantity: it.quantity || 1 }))
@@ -80,6 +87,8 @@ serve(async (req) => {
       method: 'POST',
       headers: { 'Authorization': `Bearer ${printfulKey}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({
+        // Our order id: lets Printful refuse a duplicate of this same order.
+        external_id: String(orderId).slice(0, 32),
         recipient: {
           name: order.shipping_name,
           address1: order.shipping_street1,
