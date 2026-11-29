@@ -801,7 +801,9 @@ serve(async (req) => {
             console.error('Failed to look up product photo for', product.id, err)
           }
         }
-        lineRows.push({ title: product?.name || 'Item', quantity, amount: item.amount_total ?? 0, image })
+        // amount_subtotal = before tax. amount_total includes this line's tax, which
+        // the receipt already lists on its own Tax row, so using it double-counted tax.
+        lineRows.push({ title: product?.name || 'Item', quantity, amount: item.amount_subtotal ?? item.amount_total ?? 0, image })
 
         const downloadBlock = await buildDownloadBlockForProduct(supabase, product, session.id)
         if (downloadBlock) downloadBlocks.push(downloadBlock)
