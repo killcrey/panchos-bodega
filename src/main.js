@@ -950,6 +950,7 @@ async function loadAdminOrders() {
         ${order.dispute_status ? `<br><strong style="color: #ff4d4d;">Dispute:</strong> ${order.dispute_status}` : ''}
       </div>
       ${hasShippoLabel ? `<span class="order-status-badge status-${order.label_status}">${statusLabel}</span>` : ''}
+      ${hasShippoLabel && order.tracking_status ? `<span class="order-status-badge status-track-${String(order.tracking_status).toLowerCase()}">${({ PRE_TRANSIT: 'Carrier: label created', TRANSIT: 'Carrier: in transit', DELIVERED: 'Carrier: delivered', RETURNED: 'Carrier: RETURNED', FAILURE: 'Carrier: PROBLEM', UNKNOWN: 'Carrier: no scan yet' })[String(order.tracking_status).toUpperCase()] || 'Carrier: ' + order.tracking_status}</span>` : ''}
       ${hasPrintful ? `<span class="order-status-badge status-${order.printful_order_status}">${printfulStatusLabel}</span>` : ''}
       ${order.oversold_items ? `<span class="order-status-badge status-warning">Oversold</span>` : ''}
       ${order.refund_status ? `<span class="order-status-badge status-warning">${order.refund_status === 'refunded' ? 'Refunded' : 'Partial Refund'}</span>` : ''}

@@ -460,6 +460,12 @@ verify_jwt = false
 import_map = "./functions/printful-sync/deno.json"
 entrypoint = "./functions/printful-sync/index.ts"
 
+[functions.shippo-sync]
+enabled = true
+verify_jwt = false
+import_map = "./functions/shippo-sync/deno.json"
+entrypoint = "./functions/shippo-sync/index.ts"
+
 [functions.sync-game-signups]
 enabled = true
 verify_jwt = false
