@@ -649,7 +649,11 @@ async function loadAdminVipLinks() {
     el.innerHTML = '<p style="font-size: 0.65rem; color: #aaa;">No links yet. Make one above.</p>'
     return
   }
-  el.innerHTML = data.map(row => {
+  const expiredCount = data.filter(r => new Date(r.expires_at).getTime() <= Date.now()).length
+  const purgeBar = expiredCount > 0
+    ? `<div style="margin-top: 0.7rem;"><button type="button" class="admin-btn" data-vip-purge>Delete ${expiredCount} Expired Link${expiredCount === 1 ? '' : 's'}</button></div>`
+    : ''
+  el.innerHTML = purgeBar + data.map(row => {
     const status = vipLinkStatus(row)
     const url = VIP_PAGE_BASE + row.token
     const lastOpened = row.last_opened_at
@@ -782,6 +786,20 @@ function initVipAdmin() {
         say((error && error.message) || 'Could not change that date.', '#ff4d4d')
       } else {
         say('Close date changed.', '#00ffcc')
+      }
+      await loadAdminVipLinks()
+      return
+    }
+    const purgeBtn = e.target.closest('[data-vip-purge]')
+    if (purgeBtn) {
+      if (!confirm('Permanently delete every expired VIP link? This cannot be undone. Live and shut-off links are not touched.')) return
+      // Expired only (the database policy also refuses to delete anything still open).
+      const { data, error } = await supabase.from('vip_links').delete().lte('expires_at', new Date().toISOString()).select('id')
+      if (error) {
+        console.error('VIP expired-link delete failed:', error)
+        say(error.message || 'Could not delete the expired links.', '#ff4d4d')
+      } else {
+        say(`Deleted ${data ? data.length : 0} expired link${data && data.length === 1 ? '' : 's'}.`, '#00ffcc')
       }
       await loadAdminVipLinks()
       return
