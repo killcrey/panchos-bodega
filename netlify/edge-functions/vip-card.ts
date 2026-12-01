@@ -30,6 +30,7 @@ export default async (request: Request, context: { next: () => Promise<Response>
     const description = `${meta.album ? meta.album + ' — ' : ''}Songs, covers and a thank-you note from The Invisible Panchos. Yours to keep.`
     const tags = [
       `<meta property="og:type" content="website">`,
+      `<meta property="og:url" content="${esc(request.url)}">`,
       `<meta property="og:site_name" content="The Invisible Panchos">`,
       `<meta property="og:title" content="${esc(title)}">`,
       `<meta property="og:description" content="${esc(description)}">`,
@@ -45,8 +46,14 @@ export default async (request: Request, context: { next: () => Promise<Response>
     html = html.replace(/<\/head>/i, () => `    ${tags}\n  </head>`)
     const headers = new Headers(response.headers)
     headers.delete('content-length')
+    // Meta's crawler sends a Range header, so the static page comes back as a 206 with a
+    // Content-Range/ETag for the ORIGINAL bytes. The body is rewritten here (longer), so those
+    // no longer describe it: send a plain 200 instead (Facebook's debugger saw a 403 on this path).
+    headers.delete('content-range')
+    headers.delete('accept-ranges')
+    headers.delete('etag')
     headers.set('cache-control', 'private, no-store')
-    return new Response(html, { status: response.status, headers })
+    return new Response(html, { status: response.status === 206 ? 200 : response.status, headers })
   } catch (err) {
     console.error('vip-card: left the page as is:', err)
     return response
