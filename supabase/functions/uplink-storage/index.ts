@@ -3,9 +3,11 @@ import { createClient } from 'npm:@supabase/supabase-js@2'
 // Storage + customer lookup for the main site's /layers-uplink page. The main
 // site (Netlify) calls this; nothing in a browser ever does.
 //
-// Every request carries   x-uplink-auth: <unix-ms>.<hmac-sha256-hex of the unix-ms>
-// signed with UPLINK_SHARED_SECRET (the same secret is set on Netlify). A request
-// older than 5 minutes, or with a bad signature, is refused. verify_jwt is off
+// Every request carries   x-uplink-auth: <unix-ms>.<hmac-sha256-hex of "<unix-ms>.<sha256-hex of the raw body>">
+// signed with UPLINK_SHARED_SECRET (the same secret is set on Netlify). The signature is
+// tied to the exact request body, so a captured header can't be reused for a different
+// action or path. A request older than 2 minutes (or dated in the future), or with a bad
+// signature, is refused. verify_jwt is off
 // because Netlify is not a Supabase user; the signature is the lock.
 //
 // POST { action, ... }
@@ -24,7 +26,8 @@ const corsHeaders = {
 
 const BUCKET = 'audio-vault'
 const PREFIX = 'uplink/'
-const MAX_AGE_MS = 5 * 60 * 1000
+const MAX_AGE_MS = 2 * 60 * 1000
+const MAX_FUTURE_MS = 30 * 1000
 
 const json = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), { status, headers: { ...corsHeaders, 'Content-Type': 'application/json' } })
@@ -37,14 +40,20 @@ async function hmacHex(secret: string, message: string): Promise<string> {
   return Array.from(new Uint8Array(sig)).map((b) => b.toString(16).padStart(2, '0')).join('')
 }
 
-async function authorized(req: Request): Promise<boolean> {
+async function sha256Hex(text: string): Promise<string> {
+  const d = await crypto.subtle.digest('SHA-256', enc.encode(text))
+  return Array.from(new Uint8Array(d)).map((b) => b.toString(16).padStart(2, '0')).join('')
+}
+
+async function authorized(req: Request, rawBody: string): Promise<boolean> {
   const secret = Deno.env.get('UPLINK_SHARED_SECRET') ?? ''
   const header = req.headers.get('x-uplink-auth') ?? ''
   if (!secret || !header.includes('.')) return false
   const [ts, sig] = header.split('.')
   const when = Number(ts)
-  if (!when || Math.abs(Date.now() - when) > MAX_AGE_MS) return false
-  const expected = await hmacHex(secret, String(when))
+  const age = Date.now() - when
+  if (!when || age > MAX_AGE_MS || age < -MAX_FUTURE_MS) return false
+  const expected = await hmacHex(secret, `${when}.${await sha256Hex(rawBody)}`)
   if (sig.length !== expected.length) return false
   let diff = 0
   for (let i = 0; i < sig.length; i++) diff |= sig.charCodeAt(i) ^ expected.charCodeAt(i)
@@ -58,11 +67,12 @@ const safePath = (p: unknown): p is string =>
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders })
   if (req.method !== 'POST') return json(405, { error: 'Method not allowed' })
-  if (!(await authorized(req))) return json(401, { error: 'Not authorized' })
+  const rawBody = await req.text()
+  if (!(await authorized(req, rawBody))) return json(401, { error: 'Not authorized' })
 
   let body: Record<string, unknown>
   try {
-    body = await req.json()
+    body = JSON.parse(rawBody)
   } catch {
     return json(400, { error: 'Bad JSON' })
   }
@@ -98,7 +108,8 @@ Deno.serve(async (req) => {
       }
 
       case 'customers': {
-        const wanted = new Set((Array.isArray(body.emails) ? body.emails : []).map((e) => String(e).trim().toLowerCase()).filter(Boolean))
+        // Case-insensitive on purpose (orders keep the email as the customer typed it), so this scans one column rather than using .in(); capped input.
+        const wanted = new Set((Array.isArray(body.emails) ? body.emails : []).slice(0, 100).map((e) => String(e).trim().toLowerCase()).filter(Boolean))
         if (!wanted.size) return json(200, { customers: [] })
         const { data, error } = await supabase.from('orders').select('customer_email').not('customer_email', 'is', null).limit(20000)
         if (error) return json(502, { error: error.message })
