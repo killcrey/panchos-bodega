@@ -507,3 +507,9 @@ enabled = true
 verify_jwt = false
 import_map = "./functions/log-play/deno.json"
 entrypoint = "./functions/log-play/index.ts"
+
+[functions.uplink-storage]
+enabled = true
+verify_jwt = false
+import_map = "./functions/uplink-storage/deno.json"
+entrypoint = "./functions/uplink-storage/index.ts"
