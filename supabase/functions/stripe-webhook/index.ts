@@ -309,6 +309,18 @@ async function buildDownloadBlockForProduct(
   return files.length > 0 ? { title: product?.name || 'Download', files } : null
 }
 
+// A CD / cassette listing ships no files of its own: the buyer gets the CURRENT
+// files of the album product(s) it includes. Anything else delivers itself.
+// Mirrored in stripe-webhook and secure-download.
+async function digitalSources(supabase: any, product: any): Promise<any[]> {
+  if (!product?.id) return [product]
+  const { data: row } = await supabase.from('products').select('kunaki_ids, includes_download_of').eq('stripe_product_id', product.id).maybeSingle()
+  if (!row?.kunaki_ids?.length) return [product]
+  if (!row.includes_download_of?.length) return []
+  const { data: albums } = await supabase.from('products').select('title, stripe_product_id').in('id', row.includes_download_of)
+  return (albums || []).filter((a: any) => a.stripe_product_id).map((a: any) => ({ id: a.stripe_product_id, name: a.title }))
+}
+
 function money(cents: number | null | undefined): string {
   return `$${(((cents ?? 0)) / 100).toFixed(2)}`
 }
@@ -805,8 +817,11 @@ serve(async (req) => {
         // the receipt already lists on its own Tax row, so using it double-counted tax.
         lineRows.push({ title: product?.name || 'Item', quantity, amount: item.amount_subtotal ?? item.amount_total ?? 0, image })
 
-        const downloadBlock = await buildDownloadBlockForProduct(supabase, product, session.id)
-        if (downloadBlock) downloadBlocks.push(downloadBlock)
+        for (const source of await digitalSources(supabase, product)) {
+          const downloadBlock = await buildDownloadBlockForProduct(supabase, source, session.id)
+          // A single plus a 2-pack in one cart would otherwise list an album twice.
+          if (downloadBlock && !downloadBlocks.some(b => b.title === downloadBlock.title)) downloadBlocks.push(downloadBlock)
+        }
       }
     } catch (err) {
       // Log it, but still ack the event — retrying won't fix a data
@@ -836,6 +851,10 @@ serve(async (req) => {
           ? cartItems.reduce((sum: number, it: any) => sum + (it.weightOz || 0) * it.quantity, 0)
           : null
 
+        // CD / cassette part of the order, if any (only set for those, so
+        // every other order is written exactly as before).
+        const kunakiItems = hasShipping && metadata.kunaki_items ? JSON.parse(metadata.kunaki_items) : null
+
         const { data: order, error: orderError } = await supabase
           .from('orders')
           .insert({
@@ -852,7 +871,8 @@ serve(async (req) => {
             shipping_country: hasShipping ? metadata.shipping_country || null : null,
             shipping_service: hasShipping ? metadata.shipping_service || null : null,
             shipping_rate_id: hasShipping ? metadata.shipping_rate_id || null : null,
-            oversold_items: oversoldTitles.length > 0 ? oversoldTitles.join(', ') : null
+            oversold_items: oversoldTitles.length > 0 ? oversoldTitles.join(', ') : null,
+            ...(kunakiItems ? { kunaki_status: 'ready', kunaki_items: kunakiItems, kunaki_shipping: metadata.kunaki_shipping || null } : {})
           })
           .select()
           .single()
@@ -897,6 +917,21 @@ serve(async (req) => {
             metadata.shipping_rate_id,
             Deno.env.get('SHIPPO_API_KEY')
           )
+        }
+
+        // kunaki-sync sends it (or emails the owner to). A failure here is
+        // picked up by its hourly run, so it never fails the webhook.
+        if (kunakiItems) {
+          try {
+            const secret = encodeURIComponent(Deno.env.get('PRINTFUL_WEBHOOK_SECRET') ?? '')
+            await fetchWithTimeout(`${Deno.env.get('SUPABASE_URL')}/functions/v1/kunaki-sync?mode=new&s=${secret}`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ orderId: order.id }),
+            }, 25000)
+          } catch (err) {
+            console.error('Failed to hand CD order to kunaki-sync for session', session.id, err)
+          }
         }
 
         const printfulItems = cartItems

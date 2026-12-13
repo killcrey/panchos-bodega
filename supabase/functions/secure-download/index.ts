@@ -35,6 +35,18 @@ function pathFromUrl(url: string | null | undefined): string | null {
   try { return decodeURIComponent(url.slice(idx + marker.length).split('?')[0]) } catch { return url.slice(idx + marker.length).split('?')[0] }
 }
 
+// A CD / cassette listing ships no files of its own: the buyer gets the CURRENT
+// files of the album product(s) it includes. Anything else delivers itself.
+// Mirrored in stripe-webhook and secure-download.
+async function digitalSources(supabase: any, product: any): Promise<any[]> {
+  if (!product?.id) return [product]
+  const { data: row } = await supabase.from('products').select('kunaki_ids, includes_download_of').eq('stripe_product_id', product.id).maybeSingle()
+  if (!row?.kunaki_ids?.length) return [product]
+  if (!row.includes_download_of?.length) return []
+  const { data: albums } = await supabase.from('products').select('title, stripe_product_id').in('id', row.includes_download_of)
+  return (albums || []).filter((a: any) => a.stripe_product_id).map((a: any) => ({ id: a.stripe_product_id, name: a.title }))
+}
+
 serve(async (req) => {
   if (req.method === 'OPTIONS') {
     return new Response('ok', { headers: corsHeaders })
@@ -73,9 +85,17 @@ serve(async (req) => {
     const downloads: { title: string; files: { name: string; url: string }[] }[] = []
     let skippedCount = 0
 
+    const lineProducts: ({ id?: string; name?: string; metadata?: Record<string, string> } | undefined)[] = []
     for (const item of lineItems) {
       // @ts-ignore - bypassing strict type checking for the expanded product
-      const product = item.price?.product as { id?: string; name?: string; metadata?: Record<string, string> } | undefined
+      const sources = await digitalSources(supabase, item.price?.product)
+      if (sources.length === 0) skippedCount++
+      for (const s of sources) {
+        if (!lineProducts.some(p => p?.id && p.id === s?.id)) lineProducts.push(s)
+      }
+    }
+
+    for (const product of lineProducts) {
       const metadata = product?.metadata || {}
 
       // The files a buyer gets come from the product's CURRENT files in the

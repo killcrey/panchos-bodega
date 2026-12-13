@@ -22,6 +22,40 @@ async function fetchWithTimeout(url: string, options: RequestInit = {}, timeoutM
   }
 }
 
+// CDs / cassettes (products.kunaki_ids) are quoted live from the manufacturer.
+// The customer only ever sees the carrier's service name. Mirrored in
+// get-shipping-rates and create-checkout-session; keep the two in step.
+async function fetchKunakiRates(toAddress: any, qtyById: Record<string, number>) {
+  const unavailable = 'Shipping for CDs and cassettes is not available for that address right now.'
+  if (String(toAddress?.country || '').toUpperCase() !== 'US') throw new Error('CDs and cassettes ship within the US only.')
+  const params = new URLSearchParams({
+    RequestType: 'ShippingOptions', Country: 'United States',
+    State_Province: String(toAddress.state), PostalCode: String(toAddress.zip).trim().slice(0, 5),
+  })
+  for (const [id, qty] of Object.entries(qtyById)) { params.append('ProductId', id); params.append('Quantity', String(qty)) }
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), 15000)
+  let body = ''
+  try {
+    body = await (await fetch(`https://Kunaki.com/HTTPService.ASP?${params}`, { signal: controller.signal })).text()
+  } finally {
+    clearTimeout(timer)
+  }
+  const rates = [...body.matchAll(/<Option>\s*<Description>([^<]*)<\/Description>\s*<DeliveryTime>([^<]*)<\/DeliveryTime>\s*<Price>([^<]*)<\/Price>/gi)]
+    .map((m) => ({
+      service: m[1].trim(),
+      estimatedDays: Math.max(0, ...(m[2].match(/\d+/g) || []).map(Number)) || null,
+      amount: parseFloat(m[3]),
+    }))
+    .filter((r) => r.service && r.amount > 0)
+    .sort((a, b) => a.amount - b.amount)
+  if (!/<ErrorCode>\s*0\s*<\/ErrorCode>/i.test(body) || rates.length === 0) {
+    console.error('CD shipping quote failed:', body.slice(0, 300))
+    throw new Error(unavailable)
+  }
+  return rates
+}
+
 serve(async (req) => {
   if (req.method === 'OPTIONS') {
     return new Response('ok', { headers: corsHeaders })
@@ -42,7 +76,7 @@ serve(async (req) => {
     const productIds = [...new Set(items.map((i: any) => i.productId))]
     const { data: products, error: productsError } = await supabase
       .from('products')
-      .select('id, title, price_cents, category, stripe_product_id, published, inventory_count, weight_oz, sizes, printful_variant_map, pricing_mode, offer_min_cents, offer_max_cents, sale_price_cents, sale_starts_at, sale_ends_at')
+      .select('id, title, price_cents, category, stripe_product_id, published, inventory_count, weight_oz, sizes, printful_variant_map, pricing_mode, offer_min_cents, offer_max_cents, sale_price_cents, sale_starts_at, sale_ends_at, kunaki_ids')
       .in('id', productIds)
 
     if (productsError) throw productsError
@@ -145,6 +179,7 @@ function truncateForMetadata(value: string, maxLen: number): string {
     // one that actually matters after checkout).
     const printfulShippingItems: { variant_id: number; quantity: number }[] = []
     let needsShipping = false
+    const kunakiQty: Record<string, number> = {}
 
     for (const item of items) {
       const product = productsById.get(item.productId)
@@ -183,7 +218,16 @@ function truncateForMetadata(value: string, maxLen: number): string {
       // by Printful). Neither depends on category — apparel, art, music, and
       // pancho picks can each be physical or digital per individual item.
       let printfulSyncVariantId: number | null = null
-      if (product.printful_variant_map) {
+      if (product.kunaki_ids?.length) {
+        for (const id of product.kunaki_ids) kunakiQty[id] = (kunakiQty[id] || 0) + quantity
+        needsShipping = true
+        // Tangible goods: taxed as such even though the category is music.
+        try {
+          await stripe.products.update(product.stripe_product_id, { tax_code: 'txcd_99999999' })
+        } catch (err) {
+          console.error(`Failed to set tax code for ${product.stripe_product_id}:`, err)
+        }
+      } else if (product.printful_variant_map) {
         const key = item.size || 'default'
         const variant = product.printful_variant_map[key]
         if (!variant?.variantId || !variant?.syncVariantId) {
@@ -273,14 +317,17 @@ function truncateForMetadata(value: string, maxLen: number): string {
       // plain id = Shippo only, "printful::X" = Printful only, "X::Y" = both.
       let shippoRateId: string | null = null
       let printfulRateId: string | null = null
-      if (rateId.startsWith('printful::')) {
-        printfulRateId = rateId.slice('printful::'.length)
-      } else if (rateId.includes('::')) {
-        const parts = rateId.split('::')
+      const [baseRateId, kunakiPart] = String(rateId).split('~k:')
+      const hasKunaki = Object.keys(kunakiQty).length > 0
+      if (hasKunaki !== !!kunakiPart) throw new Error('Your cart changed. Please pick a shipping rate again.')
+      if (baseRateId.startsWith('printful::')) {
+        printfulRateId = baseRateId.slice('printful::'.length)
+      } else if (baseRateId.includes('::')) {
+        const parts = baseRateId.split('::')
         shippoRateId = parts[0]
         printfulRateId = parts[1]
       } else {
-        shippoRateId = rateId
+        shippoRateId = baseRateId || null
       }
 
       let shippingAmountCents = 0
@@ -332,6 +379,17 @@ function truncateForMetadata(value: string, maxLen: number): string {
         shippingAmountCents += Math.round(parseFloat(matchedRate.rate) * 100) + printfulSurchargeCents(toAddress?.country)
         labelParts.push('Standard Shipping')
         metadata.printful_shipping_rate_id = printfulRateId
+      }
+
+      if (hasKunaki) {
+        // Re-quoted here: the client only ever picks a service name.
+        const service = decodeURIComponent(kunakiPart)
+        const match = (await fetchKunakiRates(toAddress, kunakiQty)).find((r) => r.service === service)
+        if (!match) throw new Error('That shipping option is no longer available. Please pick a rate again.')
+        shippingAmountCents += Math.round(match.amount * 100)
+        labelParts.push(service)
+        metadata.kunaki_items = JSON.stringify(Object.entries(kunakiQty))
+        metadata.kunaki_shipping = service
       }
 
       const shippingLabel = labelParts.join(' + ')

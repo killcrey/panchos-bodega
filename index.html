@@ -3103,6 +3103,11 @@
                   <input type="number" id="upload-weight" class="admin-input" placeholder="Package Weight, oz" step="0.1" min="0">
                   <p class="field-hint">Leave blank for a pure digital download or a Printful item (below). Set a weight to self-ship this as a physical item — buyers get a live shipping rate from Shippo at checkout based on it.</p>
                 </div>
+                <div id="upload-cd-group" style="display: none;">
+                  <input type="text" id="upload-kunaki-ids" class="admin-input" placeholder="CD / cassette product IDs, comma-separated">
+                  <input type="text" id="upload-includes-download" class="admin-input" placeholder="Free download of (album page names, comma-separated)">
+                  <p class="field-hint">Fill the IDs only for a CD or cassette made and shipped for us (two IDs = a 2-pack). Page name = the part after /products/ in the album's link.</p>
+                </div>
                 <div id="upload-printful-group" style="display: none;">
                   <input type="text" id="upload-printful-variants" class="admin-input" placeholder="Printful IDs, e.g. S:12345:67890, M:12346:67891">
                   <button type="button" id="upload-printful-lookup-btn" class="admin-btn admin-btn-small">Look Up Printful IDs</button>
@@ -3285,6 +3290,11 @@
               <div id="edit-weight-group" style="display: none;">
                 <input type="number" id="edit-weight" class="admin-input" placeholder="Package Weight, oz" step="0.1" min="0">
                 <p class="field-hint">Leave blank for a pure digital download or a Printful item (below). Set a weight to self-ship this as a physical item — buyers get a live shipping rate from Shippo at checkout based on it.</p>
+              </div>
+              <div id="edit-cd-group" style="display: none;">
+                <input type="text" id="edit-kunaki-ids" class="admin-input" placeholder="CD / cassette product IDs, comma-separated">
+                <input type="text" id="edit-includes-download" class="admin-input" placeholder="Free download of (album page names, comma-separated)">
+                <p class="field-hint">Fill the IDs only for a CD or cassette made and shipped for us (two IDs = a 2-pack). Page name = the part after /products/ in the album's link.</p>
               </div>
               <div id="edit-printful-group" style="display: none;">
                 <input type="text" id="edit-printful-variants" class="admin-input" placeholder="Printful IDs, e.g. S:12345:67890, M:12346:67891">

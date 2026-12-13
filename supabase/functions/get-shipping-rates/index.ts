@@ -111,6 +111,40 @@ async function fetchPrintfulRates(toAddress: any, printfulItems: { variant_id: n
   })).sort((a: any, b: any) => a.amount - b.amount)
 }
 
+// CDs / cassettes (products.kunaki_ids) are quoted live from the manufacturer.
+// The customer only ever sees the carrier's service name. Mirrored in
+// get-shipping-rates and create-checkout-session; keep the two in step.
+async function fetchKunakiRates(toAddress: any, qtyById: Record<string, number>) {
+  const unavailable = 'Shipping for CDs and cassettes is not available for that address right now.'
+  if (String(toAddress?.country || '').toUpperCase() !== 'US') throw new Error('CDs and cassettes ship within the US only.')
+  const params = new URLSearchParams({
+    RequestType: 'ShippingOptions', Country: 'United States',
+    State_Province: String(toAddress.state), PostalCode: String(toAddress.zip).trim().slice(0, 5),
+  })
+  for (const [id, qty] of Object.entries(qtyById)) { params.append('ProductId', id); params.append('Quantity', String(qty)) }
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), 15000)
+  let body = ''
+  try {
+    body = await (await fetch(`https://Kunaki.com/HTTPService.ASP?${params}`, { signal: controller.signal })).text()
+  } finally {
+    clearTimeout(timer)
+  }
+  const rates = [...body.matchAll(/<Option>\s*<Description>([^<]*)<\/Description>\s*<DeliveryTime>([^<]*)<\/DeliveryTime>\s*<Price>([^<]*)<\/Price>/gi)]
+    .map((m) => ({
+      service: m[1].trim(),
+      estimatedDays: Math.max(0, ...(m[2].match(/\d+/g) || []).map(Number)) || null,
+      amount: parseFloat(m[3]),
+    }))
+    .filter((r) => r.service && r.amount > 0)
+    .sort((a, b) => a.amount - b.amount)
+  if (!/<ErrorCode>\s*0\s*<\/ErrorCode>/i.test(body) || rates.length === 0) {
+    console.error('CD shipping quote failed:', body.slice(0, 300))
+    throw new Error(unavailable)
+  }
+  return rates
+}
+
 serve(async (req) => {
   if (req.method === 'OPTIONS') {
     return new Response('ok', { headers: corsHeaders })
@@ -138,7 +172,7 @@ serve(async (req) => {
     const productIds = [...new Set(items.map((i: any) => i.productId))]
     const { data: products, error: productsError } = await supabase
       .from('products')
-      .select('id, title, weight_oz, printful_variant_map, published')
+      .select('id, title, weight_oz, printful_variant_map, published, kunaki_ids')
       .in('id', productIds)
 
     if (productsError) throw productsError
@@ -153,6 +187,8 @@ serve(async (req) => {
     let totalWeightOz = 0
     const printfulLineItems: { variant_id: number; quantity: number }[] = []
 
+    const kunakiQty: Record<string, number> = {}
+
     for (const item of items) {
       const product = productsById.get(item.productId)
       if (!product) throw new Error('One of the items in your cart no longer exists.')
@@ -160,7 +196,9 @@ serve(async (req) => {
 
       const quantity = Math.max(1, parseInt(item.quantity, 10) || 1)
 
-      if (product.printful_variant_map) {
+      if (product.kunaki_ids?.length) {
+        for (const id of product.kunaki_ids) kunakiQty[id] = (kunakiQty[id] || 0) + quantity
+      } else if (product.printful_variant_map) {
         const key = item.size || 'default'
         const variant = product.printful_variant_map[key]
         if (!variant?.variantId) {
@@ -179,13 +217,15 @@ serve(async (req) => {
     const shippoKey = Deno.env.get('SHIPPO_API_KEY')
     const printfulKey = Deno.env.get('PRINTFUL_API_KEY')
 
-    const [shippoRates, printfulRates] = await Promise.all([
+    const hasKunaki = Object.keys(kunakiQty).length > 0
+    const [shippoRates, printfulRates, kunakiRates] = await Promise.all([
       totalWeightOz > 0
         ? (shippoKey ? fetchShippoRates(toAddress, totalWeightOz, shippoKey) : Promise.reject(new Error('Shipping is not configured yet.')))
         : Promise.resolve(null),
       printfulLineItems.length > 0
         ? (printfulKey ? fetchPrintfulRates(toAddress, printfulLineItems, printfulKey) : Promise.reject(new Error('Printful is not configured yet.')))
         : Promise.resolve(null),
+      hasKunaki ? fetchKunakiRates(toAddress, kunakiQty) : Promise.resolve(null),
     ])
 
     let combinedRates: any[]
@@ -206,8 +246,26 @@ serve(async (req) => {
       }))
     } else if (shippoRates) {
       combinedRates = shippoRates.map((r: any) => ({ ...r, id: r.id, amount: r.amount.toFixed(2), currency: 'USD' }))
-    } else {
+    } else if (printfulRates) {
       combinedRates = printfulRates.map((r: any) => ({ ...r, id: `printful::${r.id}`, amount: r.amount.toFixed(2), currency: 'USD' }))
+    } else {
+      combinedRates = []
+    }
+
+    // CD / cassette part of the quote rides on the id as "~k:<service>".
+    if (kunakiRates) {
+      const tagId = (id: string, service: string) => `${id}~k:${encodeURIComponent(service)}`
+      if (combinedRates.length === 0) {
+        combinedRates = kunakiRates.map((r) => ({ id: tagId('', r.service), provider: '', service: r.service, amount: r.amount.toFixed(2), currency: 'USD', estimatedDays: r.estimatedDays }))
+      } else {
+        const cheapest = kunakiRates[0]
+        combinedRates = combinedRates.map((r: any) => ({
+          ...r,
+          id: tagId(r.id, cheapest.service),
+          amount: (parseFloat(r.amount) + cheapest.amount).toFixed(2),
+          estimatedDays: Math.max(r.estimatedDays || 0, cheapest.estimatedDays || 0) || null,
+        }))
+      }
     }
 
     return new Response(

@@ -454,6 +454,12 @@ verify_jwt = false
 import_map = "./functions/stripe-webhook/deno.json"
 entrypoint = "./functions/stripe-webhook/index.ts"
 
+[functions.kunaki-sync]
+enabled = true
+verify_jwt = false
+import_map = "./functions/kunaki-sync/deno.json"
+entrypoint = "./functions/kunaki-sync/index.ts"
+
 [functions.printful-sync]
 enabled = true
 verify_jwt = false
