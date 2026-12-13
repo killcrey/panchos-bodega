@@ -179,6 +179,7 @@ function truncateForMetadata(value: string, maxLen: number): string {
     // one that actually matters after checkout).
     const printfulShippingItems: { variant_id: number; quantity: number }[] = []
     let needsShipping = false
+    let needsShippo = false
     const kunakiQty: Record<string, number> = {}
 
     for (const item of items) {
@@ -238,6 +239,7 @@ function truncateForMetadata(value: string, maxLen: number): string {
         needsShipping = true
       } else if (product.weight_oz != null && product.weight_oz > 0) {
         needsShipping = true
+        needsShippo = true
       } else {
         // Apparel and Printful items are always physical. One with neither a
         // weight nor Printful IDs would fall through here and sell as a
@@ -328,6 +330,12 @@ function truncateForMetadata(value: string, maxLen: number): string {
         printfulRateId = parts[1]
       } else {
         shippoRateId = baseRateId || null
+      }
+
+      // rateId comes from the browser: it must pay for exactly the parcels this
+      // cart makes, or a trimmed one would skip a shipping charge.
+      if (!!shippoRateId !== needsShippo || !!printfulRateId !== printfulShippingItems.length > 0) {
+        throw new Error('Your cart changed. Please pick a shipping rate again.')
       }
 
       let shippingAmountCents = 0
