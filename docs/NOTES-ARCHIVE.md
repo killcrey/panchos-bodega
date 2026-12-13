@@ -179,3 +179,5 @@ Checkout also verifies the rate id covers exactly the parts the cart needs and t
 Go-live order used: (1) `npx supabase db push` (the storefront selects the new columns), (2) deploy `kunaki-sync`, `get-shipping-rates`, `create-checkout-session`, `stripe-webhook`, `secure-download`, (3) push the frontend, (4) per listing, after its proof is approved: Edit, Generate checkout ID, publish.
 
 Not built: a reminder for Kunaki's deletion of products unsold for 180 days. Unverified: whether a prefunded balance pays API orders automatically (their FAQ 3.17 conflicts with the API page), a real order, the parcel's branding. The older self-shipped "LAYERS (PHYSICAL CD)" $10 listing (slug `layers-cd`) is untouched.
+
+**Outage at go-live (2026-12-12, about 2 minutes):** the storefront loaded no products because anon reads `products` column by column and the new `kunaki_ids` had no grant (fixed by `20261212010000_grant_anon_kunaki_ids.sql`). Any new column the storefront selects needs `grant select (col) on public.products to anon` in the same migration, and must be checked with an anon-key REST query before the frontend is pushed. A fake backend does not catch this.
