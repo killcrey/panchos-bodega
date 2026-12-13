@@ -186,3 +186,6 @@ Not built: a reminder for Kunaki's deletion of products unsold for 180 days. Unv
 
 ## Photo order in admin (2026-12-12, on request)
 Upload and edit forms have left/right arrows on each photo; the first is the main one. The edit form keeps saved photos and new picks in one list (`editPhotos`: URL or File) saved in the order shown. Product link previews (prerendered og:image) pick up a new main photo only at the next site build.
+
+## Free download with any item, pack photos, auto-send (2026-12-12, on request)
+Admin upload/edit forms have "Free digital download with this item": a checkbox list of digital audio products (replaces the comma-separated page-name field), shown for anything but services and free items; saved in `products.includes_download_of`. `digitalSources` (mirrored in `stripe-webhook` and `secure-download`) no longer requires `disc_ids`: buyers get the listing's own files plus the checked products'. The storefront shows "+ Free download: <name>" (hidden products are not named), so anon has a column grant (`20261212040000`). Both 2-packs got a main photo showing both items (side-by-side composite of the existing renders). `KUNAKI_AUTO_SUBMIT=true` was set, so paid CD/cassette orders are sent without the admin button; to stop, unset that secret. The six listings were already published before the proofs were approved.

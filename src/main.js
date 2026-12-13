@@ -46,6 +46,7 @@ async function loadAdminInventory() {
     return
   }
   adminProductsCache = products || []
+  renderBonusPicker('upload', checkedBonus('upload'))
   renderFeaturedOrderAdmin()
 
   if (!products || products.length === 0) {
@@ -1301,6 +1302,7 @@ function renderProductMarkup(product, flags, { linkTitle = true, truncateDescrip
     ? (truncateDescription ? product.description.slice(0, MAX_DESCRIPTION_LENGTH) : product.description)
     : ''
   const descriptionHTML = descriptionText ? `<p class="description">${descriptionText}</p>` : ''
+  const bonusHTML = product.bonusNames?.length ? `<p class="bonus-note">+ Free download: ${product.bonusNames.map(escapeHtmlText).join(' + ')}</p>` : ''
 
   // A Printful category product has no free-text Sizes field (grayed out
   // in the admin — redundant with the Printful IDs field, which already
@@ -1428,6 +1430,7 @@ function renderProductMarkup(product, flags, { linkTitle = true, truncateDescrip
     <p class="price" style="margin: 0 0 0.15rem 0; font-size: 0.65rem;">${formattedPrice}</p>
     <p style="font-size: 0.5rem; letter-spacing: 1px; color: #aaa; margin: 0 0 0.2rem 0;">${(displayCategory(product.category) || 'UNCATEGORIZED').toUpperCase()}</p>
     ${descriptionHTML}
+    ${bonusHTML}
     ${sizesHTML}
     ${trailingSpacerHTML}
     ${audioHTML}
@@ -1930,22 +1933,38 @@ function updatePricingModeUI(prefix) {
   updateWeightVisibility(category, pricingMode, `${prefix}-weight-group`)
   updatePrintfulVisibility(category, pricingMode, `${prefix}-printful-group`)
   document.getElementById(`${prefix}-cd-group`).style.display = category === 'music' && pricingMode === 'standard' ? 'block' : 'none'
+  document.getElementById(`${prefix}-bonus-group`).style.display = category !== 'services' && pricingMode !== 'free' ? 'block' : 'none'
 }
 
-// The CD / cassette columns for a save. Only music listings carry them.
+// The CD / cassette IDs for a save. Only music listings carry them.
 function readCdFields(prefix, category) {
   if (category !== 'music') return {}
-  const list = id => document.getElementById(`${prefix}-${id}`).value.split(',').map(s => s.trim()).filter(Boolean)
-  const ids = list('disc-ids').map(s => s.toUpperCase())
+  const ids = document.getElementById(`${prefix}-disc-ids`).value.split(',').map(s => s.trim().toUpperCase()).filter(Boolean)
   const badId = ids.find(s => !/^[A-Z0-9]{10}$/.test(s))
   if (badId) throw new Error(`"${badId}" is not a 10-character product ID.`)
-  const albums = list('includes-download').map(slug => {
-    const album = adminProductsCache.find(p => p.slug === slug)
-    if (!album) throw new Error(`No product has the page name "${slug}".`)
-    return album.id
-  })
-  return { disc_ids: ids.length ? ids : null, includes_download_of: albums.length ? albums : null }
+  return { disc_ids: ids.length ? ids : null }
 }
+
+// A digital audio product (nothing to ship) that can be given away with another item.
+function isAudioDownload(p) {
+  if (p.disc_ids?.length || p.printful_variant_map || p.weight_oz > 0 || !p.stripe_product_id) return false
+  const files = [...(p.download_files || []), ...(p.tracklist_snippets || [])].map(f => f.url).concat(p.audio_preview_url)
+  return files.some(url => /\.(mp3|wav|flac|m4a|aac|ogg|zip)(\?|$)/i.test(url || ''))
+}
+
+function renderBonusPicker(prefix, selected, ownId) {
+  const options = adminProductsCache.filter(p => p.id !== ownId && (isAudioDownload(p) || selected.includes(p.id)))
+  document.getElementById(`${prefix}-bonus-list`).innerHTML = options.map(p => `
+    <label class="admin-checkbox-row">
+      <input type="checkbox" value="${p.id}">
+      ${escapeHtmlText(p.title || '')} (${p.download_files?.length || 1} file${p.download_files?.length > 1 ? 's' : ''}${p.published ? '' : ', hidden'})
+    </label>
+  `).join('') || '<p class="field-hint">No digital audio products yet.</p>'
+  // Set on the property, not the attribute, so form.reset() still clears the boxes.
+  document.querySelectorAll(`#${prefix}-bonus-list input`).forEach(input => { input.checked = selected.includes(input.value) })
+}
+
+const checkedBonus = prefix => [...document.querySelectorAll(`#${prefix}-bonus-list input:checked`)].map(input => input.value)
 
 // Reads price_cents/pricing_mode/offer bounds together since they're
 // interdependent: what price_cents even means depends on pricing_mode, so
@@ -2363,7 +2382,7 @@ function openEditModal(product) {
   document.getElementById('edit-weight').value = product.weight_oz != null ? product.weight_oz : ''
   document.getElementById('edit-printful-variants').value = formatPrintfulVariantMap(product.printful_variant_map)
   document.getElementById('edit-disc-ids').value = (product.disc_ids || []).join(', ')
-  document.getElementById('edit-includes-download').value = (product.includes_download_of || []).map(id => adminProductsCache.find(p => p.id === id)?.slug).filter(Boolean).join(', ')
+  renderBonusPicker('edit', product.includes_download_of || [], product.id)
   document.getElementById('edit-pricing-mode').value = product.pricing_mode || 'standard'
   document.getElementById('edit-offer-min').value = product.offer_min_cents != null ? (product.offer_min_cents / 100).toFixed(2) : ''
   document.getElementById('edit-offer-max').value = product.offer_max_cents != null ? (product.offer_max_cents / 100).toFixed(2) : ''
@@ -3455,6 +3474,7 @@ function initAdminPortal() {
         weight_oz: weightOz,
         printful_variant_map: printfulVariantMap,
         ...readCdFields('upload', category),
+        includes_download_of: checkedBonus('upload').length ? checkedBonus('upload') : null,
         inventory_count: inventoryCount,
         stripe_product_id: stripeProductId,
         cover_art_url: coverUrl,
@@ -3591,6 +3611,7 @@ function initAdminPortal() {
         weight_oz: weightOz,
         printful_variant_map: printfulVariantMap,
         ...readCdFields('edit', category),
+        includes_download_of: checkedBonus('edit').length ? checkedBonus('edit') : null,
         inventory_count: inventoryCount,
         sale_price_cents: salePriceCents,
         sale_starts_at: saleStartsAt,
@@ -4101,7 +4122,7 @@ async function loadBodega() {
   // it in a public API response makes it discoverable by anyone, with no
   // relationship to the product's current (possibly since-changed) price.
   const { data: products, error } = await supabase.from('products').select(
-    'id, title, type, price_cents, cover_art_url, image_2_url, image_3_url, gallery_images, description, sizes, audio_preview_url, tracklist_snippets, download_files, category, published, coming_soon, inventory_count, weight_oz, domestic_shipping_cents, international_shipping_cents, printful_variant_map, landing_slot, slug, pricing_mode, offer_min_cents, offer_max_cents, created_at, featured_order, sale_price_cents, sale_starts_at, sale_ends_at, disc_ids'
+    'id, title, type, price_cents, cover_art_url, image_2_url, image_3_url, gallery_images, description, sizes, audio_preview_url, tracklist_snippets, download_files, category, published, coming_soon, inventory_count, weight_oz, domestic_shipping_cents, international_shipping_cents, printful_variant_map, landing_slot, slug, pricing_mode, offer_min_cents, offer_max_cents, created_at, featured_order, sale_price_cents, sale_starts_at, sale_ends_at, disc_ids, includes_download_of'
   ).eq('published', true)
 
   if (error) {
@@ -4118,6 +4139,9 @@ async function loadBodega() {
   // Kept module-level so the popstate handler (fires on Back/Forward, long
   // after this function's own `products` local has gone out of scope) can
   // still resolve a URL back to a product.
+  // Names of the free downloads that come with a listing (hidden albums are skipped).
+  const titleById = new Map(products.map(p => [p.id, p.title.replace(/^THE INVISIBLE PANCHOS\s*[-:]\s*/i, '').replace(/\s*\(DOWNLOAD\)\s*$/i, '')]))
+  products.forEach(p => { p.bonusNames = (p.includes_download_of || []).map(id => titleById.get(id)).filter(Boolean) })
   allProducts = products
   updateSaleBanner(products)
 

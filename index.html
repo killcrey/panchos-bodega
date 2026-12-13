@@ -1984,6 +1984,14 @@
         cursor: default;
       }
 
+      .bonus-list {
+        max-height: 11rem;
+        overflow-y: auto;
+        border: 1px solid #333;
+        padding: 0.4rem 0.6rem;
+        margin-bottom: 0.4rem;
+      }
+
       .admin-file-chip-list {
         display: flex;
         flex-direction: column;
@@ -3151,8 +3159,12 @@
                 </div>
                 <div id="upload-cd-group" style="display: none;">
                   <input type="text" id="upload-disc-ids" class="admin-input" placeholder="CD / cassette product IDs, comma-separated">
-                  <input type="text" id="upload-includes-download" class="admin-input" placeholder="Free download of (album page names, comma-separated)">
-                  <p class="field-hint">Fill the IDs only for a CD or cassette made and shipped for us (two IDs = a 2-pack). Page name = the part after /products/ in the album's link.</p>
+                  <p class="field-hint">Fill the IDs only for a CD or cassette made and shipped for us (two IDs = a 2-pack).</p>
+                </div>
+                <div id="upload-bonus-group" style="display: none;">
+                  <label class="admin-file-label">Free digital download with this item</label>
+                  <div id="upload-bonus-list" class="bonus-list"></div>
+                  <p class="field-hint">Buyers of this item get the checked product's current files, on their confirmation page and receipt.</p>
                 </div>
                 <div id="upload-printful-group" style="display: none;">
                   <input type="text" id="upload-printful-variants" class="admin-input" placeholder="Printful IDs, e.g. S:12345:67890, M:12346:67891">
@@ -3339,8 +3351,12 @@
               </div>
               <div id="edit-cd-group" style="display: none;">
                 <input type="text" id="edit-disc-ids" class="admin-input" placeholder="CD / cassette product IDs, comma-separated">
-                <input type="text" id="edit-includes-download" class="admin-input" placeholder="Free download of (album page names, comma-separated)">
-                <p class="field-hint">Fill the IDs only for a CD or cassette made and shipped for us (two IDs = a 2-pack). Page name = the part after /products/ in the album's link.</p>
+                <p class="field-hint">Fill the IDs only for a CD or cassette made and shipped for us (two IDs = a 2-pack).</p>
+              </div>
+              <div id="edit-bonus-group" style="display: none;">
+                <label class="admin-file-label">Free digital download with this item</label>
+                <div id="edit-bonus-list" class="bonus-list"></div>
+                <p class="field-hint">Buyers of this item get the checked product's current files, on their confirmation page and receipt.</p>
               </div>
               <div id="edit-printful-group" style="display: none;">
                 <input type="text" id="edit-printful-variants" class="admin-input" placeholder="Printful IDs, e.g. S:12345:67890, M:12346:67891">

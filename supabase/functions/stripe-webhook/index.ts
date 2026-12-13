@@ -309,16 +309,17 @@ async function buildDownloadBlockForProduct(
   return files.length > 0 ? { title: product?.name || 'Download', files } : null
 }
 
-// A CD / cassette listing ships no files of its own: the buyer gets the CURRENT
-// files of the album product(s) it includes. Anything else delivers itself.
+// A listing can give digital products away with it (products.includes_download_of):
+// the buyer gets their CURRENT files, plus the listing's own if it has any.
 // Mirrored in stripe-webhook and secure-download.
 async function digitalSources(supabase: any, product: any): Promise<any[]> {
   if (!product?.id) return [product]
-  const { data: row } = await supabase.from('products').select('disc_ids, includes_download_of').eq('stripe_product_id', product.id).maybeSingle()
-  if (!row?.disc_ids?.length) return [product]
-  if (!row.includes_download_of?.length) return []
+  const { data: row } = await supabase.from('products').select('includes_download_of, download_files, tracklist_snippets, audio_preview_url').eq('stripe_product_id', product.id).maybeSingle()
+  if (!row?.includes_download_of?.length) return [product]
+  const hasOwn = !!(row.download_files?.length || row.tracklist_snippets?.length || row.audio_preview_url)
   const { data: albums } = await supabase.from('products').select('title, stripe_product_id').in('id', row.includes_download_of)
-  return (albums || []).filter((a: any) => a.stripe_product_id).map((a: any) => ({ id: a.stripe_product_id, name: a.title }))
+  const bonus = (albums || []).filter((a: any) => a.stripe_product_id).map((a: any) => ({ id: a.stripe_product_id, name: a.title }))
+  return hasOwn ? [product, ...bonus] : bonus
 }
 
 function money(cents: number | null | undefined): string {

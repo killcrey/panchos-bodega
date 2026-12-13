@@ -294,3 +294,9 @@ code {
     border-right-color: var(--border);
   }
 }
+
+.bonus-note {
+  margin: 0.3rem 0 0;
+  font-size: 0.65rem;
+  color: #00ffcc;
+}
