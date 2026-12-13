@@ -338,6 +338,34 @@ function customMessageBlockHTML(message: string | null | undefined): string {
   `
 }
 
+// Tells the owner about every new store order. Never fails the webhook.
+async function sendNewOrderEmail(session: any, lineRows: { title: string; quantity: number; amount: number }[]) {
+  const resendKey = Deno.env.get('RESEND_API_KEY')
+  const to = Deno.env.get('OWNER_ALERT_EMAIL')
+  if (!resendKey || !to) return
+  const esc = (v: unknown) => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
+  const meta = session.metadata || {}
+  const shipTo = meta.shipping_street1 ? [meta.shipping_name, meta.shipping_city, meta.shipping_state, meta.shipping_country].filter(Boolean).join(', ') : ''
+  const items = lineRows.map(r => `${r.quantity} &times; ${esc(r.title)} (${money(r.amount)})`).join('<br>')
+  try {
+    const res = await fetchWithTimeout('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: { 'Authorization': `Bearer ${resendKey}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        from: 'Panchos Bodega <downloads@theinvisiblepanchos.com>',
+        to: [to],
+        subject: `New Bodega order: ${money(session.amount_total)}${lineRows[0] ? ` - ${lineRows[0].title}` : ''}`,
+        html: `<p><strong>New order: ${money(session.amount_total)}</strong></p><p>${items || 'Items could not be read - check Stripe.'}</p>
+<p>Buyer: ${esc(session.customer_details?.email)}<br>${shipTo ? `Ship to: ${esc(shipTo)}` : 'No shipping (digital)'}</p>
+<p><a href="https://bodega.theinvisiblepanchos.com/?mode=admin">Admin (Orders)</a></p>`,
+      }),
+    })
+    if (!res.ok) console.error('new-order email refused', res.status)
+  } catch (err) {
+    console.error('new-order email failed', err)
+  }
+}
+
 async function sendOrderConfirmationEmail(
   email: string,
   data: {
@@ -349,6 +377,7 @@ async function sendOrderConfirmationEmail(
     totalCents: number | null
     shippingAddress: { name: string; street1: string; street2: string; city: string; state: string; zip: string; country: string } | null
     customMessage?: string | null
+    orderPageUrl?: string | null
   }
 ) {
   const resendKey = Deno.env.get('RESEND_API_KEY')
@@ -382,6 +411,7 @@ async function sendOrderConfirmationEmail(
         </div>
       `).join('')}
       <p style="font-size: 0.7rem; color: #888; margin-top: 0.5rem;">Single-file links are good for 24 hours; album .zip links for 7 days. An album downloads as one .zip file — unzip it to get every track. Right-click (or tap and hold) a link and choose "Save Link As" / "Download Linked File" to save it.</p>
+      ${data.orderPageUrl ? `<p style="font-size: 0.75rem; color: #ccc; margin-top: 0.75rem;">Link expired? <a href="${data.orderPageUrl}" style="color: #00ffcc;">Open your order page</a> for fresh ones, any time. Keep this email; anyone with that link can download.</p>` : ''}
     </div>
   ` : ''
 
@@ -394,7 +424,7 @@ async function sendOrderConfirmationEmail(
         ${data.shippingAddress.city}, ${data.shippingAddress.state} ${data.shippingAddress.zip}<br>
         ${data.shippingAddress.country}
       </p>
-      <p style="font-size: 0.7rem; color: #888; margin-top: 0.5rem;">We'll email tracking once your package ships.</p>
+      <p style="font-size: 0.7rem; color: #888; margin-top: 0.5rem;">We'll email you when your package ships, with tracking when the shipping method has it.</p>
     </div>
   ` : ''
 
@@ -958,6 +988,8 @@ serve(async (req) => {
       }
     }
 
+    await sendNewOrderEmail(session, lineRows)
+
     if (session.customer_details?.email) {
       const metadata = session.metadata || {}
       const hasShipping = !!metadata.shipping_street1
@@ -982,7 +1014,9 @@ serve(async (req) => {
           zip: metadata.shipping_zip || '',
           country: metadata.shipping_country || ''
         } : null,
-        customMessage: siteSettings?.purchase_thank_you_message
+        customMessage: siteSettings?.purchase_thank_you_message,
+        // r=1: a later visit must not empty whatever is in the buyer's cart now.
+        orderPageUrl: downloadBlocks.length ? `https://bodega.theinvisiblepanchos.com/success.html?session_id=${session.id}&r=1` : null
       })
     }
   }

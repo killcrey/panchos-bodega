@@ -191,6 +191,15 @@ async function checkStatus(supabase: any, row: any) {
   // Written before the customer email: a crash must not send that email twice.
   await supabase.from('orders').update(update).eq('id', row.id)
 
+  // Past PENDING (paid) and not shipped or rejected: tell the buyer it is being made, once.
+  const firstAccepted = (!row.disc_remote_status || row.disc_remote_status === 'PENDING') && !/PENDING|DECLINED|SHIPPED|CANCEL|VOID|HOLD|ERROR/.test(status)
+  if (firstAccepted && row.customer_email && !row.refund_status) {
+    await sendEmail(row.customer_email, 'Your Panchos Bodega order is being made', `<div style="font-family: Helvetica, Arial, sans-serif; max-width: 480px; margin: 0 auto; background: #111; color: #ccc; padding: 2rem; border: 1px solid #333;">
+<h2 style="color: #fff; margin-top: 0;">We're Making It</h2>
+<p>Your CD / cassette order is in production. We'll email you when it ships.</p>
+<p style="color: #666; font-size: 0.75rem;">— The Invisible Panchos</p></div>`)
+  }
+
   if (status === 'SHIPPED' && row.disc_remote_status !== 'SHIPPED' && row.customer_email) {
     const link = tracked ? trackingLink(trackingType, trackingId) : null
     await sendEmail(row.customer_email, 'Your Panchos Bodega order has shipped', `<div style="font-family: Helvetica, Arial, sans-serif; max-width: 480px; margin: 0 auto; background: #111; color: #ccc; padding: 2rem; border: 1px solid #333;">

@@ -9,6 +9,8 @@ async function secureTheBag() {
   // 1. Look at the web address to find the secret Stripe receipt ID
   const urlParams = new URLSearchParams(window.location.search)
   const sessionId = urlParams.get('session_id')
+  // Set on the link in the receipt: a return visit leaves the cart alone.
+  const revisit = urlParams.get('r') === '1'
 
   if (!sessionId) {
     statusArea.innerHTML = `
@@ -61,7 +63,7 @@ async function secureTheBag() {
     }
 
     // Payment is verified — the cart that led here is spent.
-    localStorage.removeItem('bodegaCart')
+    if (!revisit) localStorage.removeItem('bodegaCart')
 
     // 3. The bouncer approved it. Print a download block per product in the order.
     const downloadsHTML = result.downloads.map(block => `
@@ -103,7 +105,7 @@ async function secureTheBag() {
     if (message.toLowerCase().includes('no digital file')) {
       // This error only fires after payment_status === 'paid' was confirmed
       // server-side, so the purchase went through — the cart that led here is spent.
-      localStorage.removeItem('bodegaCart')
+      if (!revisit) localStorage.removeItem('bodegaCart')
       statusArea.innerHTML = `
         <h2 style="color: #e8b923;">PAYMENT CONFIRMED</h2>
         <p>Thanks for your purchase! A receipt has been emailed to you. This order doesn't have a digital download attached — apparel ships separately, and we'll follow up with tracking once it's on its way.</p>

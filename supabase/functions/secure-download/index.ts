@@ -66,11 +66,16 @@ serve(async (req) => {
     })
 
     const session = await stripe.checkout.sessions.retrieve(session_id, {
-      expand: ['line_items.data.price.product']
+      expand: ['line_items.data.price.product', 'payment_intent.latest_charge']
     })
 
     if (session.payment_status !== 'paid') {
       throw new Error("Payment failed or incomplete. Access denied.")
+    }
+    // deno-lint-ignore no-explicit-any
+    const charge = (session.payment_intent as any)?.latest_charge
+    if (charge && (charge.refunded || charge.disputed)) {
+      throw new Error("This order was refunded or disputed, so the download is no longer available. Contact us if that is a mistake.")
     }
 
     const supabase = createClient(
