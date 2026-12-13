@@ -22,6 +22,19 @@ async function fetchWithTimeout(url: string, options: RequestInit = {}, timeoutM
   }
 }
 
+// True when a Shippo shipment was quoted for this parcel weight and address.
+function quoteMatches(shipment: any, toAddress: any, weightOz: number): boolean {
+  const parcel = shipment?.parcels?.[0]
+  const to = shipment?.address_to
+  if (!parcel || !to) return false
+  const plain = (v: unknown) => String(v ?? '').toLowerCase().replace(/[^a-z0-9]/g, '')
+  const zip = (v: unknown) => plain(v).slice(0, 5)
+  return parcel.mass_unit === 'oz' && Math.abs(Number(parcel.weight) - weightOz) < 0.01
+    && zip(to.zip) === zip(toAddress?.zip)
+    && plain(to.country) === plain(toAddress?.country)
+    && plain(to.street1) === plain(toAddress?.street1)
+}
+
 // CDs / cassettes (products.kunaki_ids) are quoted live from the manufacturer.
 // The customer only ever sees the carrier's service name. Mirrored in
 // get-shipping-rates and create-checkout-session; keep the two in step.
@@ -180,6 +193,7 @@ function truncateForMetadata(value: string, maxLen: number): string {
     const printfulShippingItems: { variant_id: number; quantity: number }[] = []
     let needsShipping = false
     let needsShippo = false
+    let shippoWeightOz = 0
     const kunakiQty: Record<string, number> = {}
 
     for (const item of items) {
@@ -240,6 +254,7 @@ function truncateForMetadata(value: string, maxLen: number): string {
       } else if (product.weight_oz != null && product.weight_oz > 0) {
         needsShipping = true
         needsShippo = true
+        shippoWeightOz += product.weight_oz * quantity
       } else {
         // Apparel and Printful items are always physical. One with neither a
         // weight nor Printful IDs would fall through here and sell as a
@@ -353,6 +368,16 @@ function truncateForMetadata(value: string, maxLen: number): string {
         const rate = await rateRes.json()
         if (!rateRes.ok || !rate?.amount) {
           throw new Error('That shipping option is no longer available. Please pick a rate again.')
+        }
+        // The amount is only right for the parcel it was quoted for, and the
+        // label is later bought on this same rate: a quote made for a smaller
+        // cart or another address must not be reused.
+        const shipmentRes = await fetchWithTimeout(`https://api.goshippo.com/shipments/${rate.shipment}`, {
+          headers: { 'Authorization': `ShippoToken ${shippoKey}` },
+        })
+        const shipment = await shipmentRes.json()
+        if (!shipmentRes.ok || !quoteMatches(shipment, toAddress, shippoWeightOz)) {
+          throw new Error('Your cart or address changed. Please pick a shipping rate again.')
         }
         shippingAmountCents += Math.round(parseFloat(rate.amount) * 100)
         labelParts.push(`${rate.provider} ${rate.servicelevel?.name || 'Shipping'}`.trim())
