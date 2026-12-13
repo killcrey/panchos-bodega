@@ -1710,7 +1710,7 @@ async function processDigitalFiles(inputFiles) {
 // Uploads a set of image Files to bodega-images. The first becomes the
 // product's main/cover photo; the rest become the scrollable gallery. Takes
 // an explicit File[] (from an accumulator, see uploadNewImageFiles /
-// editNewImageFiles below) rather than reading a file input directly — a
+// editPhotos below) rather than reading a file input directly — a
 // native <input type="file" multiple> replaces its whole selection every
 // time the picker reopens, so reading it directly would silently drop
 // anything picked in an earlier batch.
@@ -2209,17 +2209,35 @@ async function resolveLandingSlot(selectId, productId) {
 // picker reopens, so picking photos in two separate batches would silently
 // drop the first batch if we read straight from the input at submit time.
 let uploadNewImageFiles = []
-let editNewImageFiles = []
 
-// Renders thumbnails for an accumulator array of newly-picked Files, each
-// with a remove button so a bad pick can be dropped before upload.
-function renderPickedImagesPreview(files, previewEl) {
-  previewEl.innerHTML = files.map((file, idx) => `
-    <div class="admin-image-thumb">
-      <img src="${URL.createObjectURL(file)}" alt="${file.name}">
+// Photo thumbnails for the admin forms. An entry is a saved URL (string) or a
+// newly picked File; the order shown is the order saved, first = main photo.
+function renderPhotoList(photos, previewEl) {
+  previewEl.innerHTML = photos.map((photo, idx) => `
+    <div class="admin-image-thumb photo-thumb">
+      <img src="${typeof photo === 'string' ? photo : URL.createObjectURL(photo)}" alt="">
       <button type="button" class="admin-image-remove-btn" data-idx="${idx}" aria-label="Remove photo">&times;</button>
+      ${idx === 0 ? '<span class="photo-main-tag">MAIN</span>' : ''}
+      <div class="photo-moves">
+        <button type="button" class="photo-move-btn" data-idx="${idx}" data-step="-1" aria-label="Move photo earlier" ${idx === 0 ? 'disabled' : ''}>&#9664;</button>
+        <button type="button" class="photo-move-btn" data-idx="${idx}" data-step="1" aria-label="Move photo later" ${idx === photos.length - 1 ? 'disabled' : ''}>&#9654;</button>
+      </div>
     </div>
   `).join('')
+}
+
+// One click handler for a photo list: remove, or swap with the neighbour.
+function wirePhotoList(previewEl, getPhotos, rerender) {
+  previewEl.addEventListener('click', (e) => {
+    const button = e.target.closest('.admin-image-remove-btn, .photo-move-btn')
+    if (!button) return
+    const photos = getPhotos()
+    const idx = parseInt(button.getAttribute('data-idx'), 10)
+    const step = parseInt(button.getAttribute('data-step'), 10)
+    if (!step) photos.splice(idx, 1)
+    else if (photos[idx + step]) [photos[idx], photos[idx + step]] = [photos[idx + step], photos[idx]]
+    rerender()
+  })
 }
 
 // Same accumulator pattern as uploadNewImageFiles, for the digital-file
@@ -2238,14 +2256,11 @@ function renderPickedFilesPreview(files, previewEl) {
   `).join('')
 }
 
-// The edit form's existing-photo thumbnails, each with a remove button —
-// separate from renderPickedImagesPreview's newly-picked-file preview so
-// newly added photos never clobber this list. Saving combines whatever's
-// left here with any newly selected files, so editing photos is additive
-// (add more, remove individual ones) instead of replace-the-whole-set.
-let editKeptImages = []
+// The edit form's photo list: saved photo URLs plus newly picked Files, in the
+// order they will be saved. New picks are added to it, never replace it.
+let editPhotos = []
 
-// The edit form's existing-digital-file chips, mirroring editKeptImages —
+// The edit form's existing-digital-file chips, mirroring editPhotos —
 // picking new files used to fully replace whatever was here (a real
 // incident: adding two cover images wiped an 11-track album's audio files),
 // so this is now kept/editable state combined with any new uploads at save
@@ -2321,16 +2336,10 @@ function renderEditCurrentFilesPreview() {
 }
 
 function renderEditImagePreview() {
-  const previewEl = document.getElementById('edit-image-preview')
-  previewEl.innerHTML = editKeptImages.map((url, idx) => `
-    <div class="admin-image-thumb">
-      <img src="${url}" alt="">
-      <button type="button" class="admin-image-remove-btn" data-idx="${idx}" aria-label="Remove photo">&times;</button>
-    </div>
-  `).join('')
-  document.getElementById('edit-image-current-info').textContent = editKeptImages.length > 0
-    ? `Currently: ${editKeptImages.length} photo${editKeptImages.length === 1 ? '' : 's'}`
-    : 'Currently: no photos'
+  renderPhotoList(editPhotos, document.getElementById('edit-image-preview'))
+  document.getElementById('edit-image-current-info').textContent = editPhotos.length > 0
+    ? `${editPhotos.length} photo${editPhotos.length === 1 ? '' : 's'}`
+    : 'No photos'
 }
 
 function openEditModal(product) {
@@ -2361,12 +2370,10 @@ function openEditModal(product) {
   updatePricingModeUI('edit')
   document.getElementById('edit-image').value = ''
   document.getElementById('edit-file').value = ''
-  editNewImageFiles = []
-  document.getElementById('edit-image-new-preview').innerHTML = ''
   editNewDigitalFiles = []
   document.getElementById('edit-file-preview').innerHTML = ''
 
-  editKeptImages = [product.cover_art_url, product.image_2_url, product.image_3_url]
+  editPhotos = [product.cover_art_url, product.image_2_url, product.image_3_url]
     .concat(Array.isArray(product.gallery_images) ? product.gallery_images : [])
     .filter(Boolean)
   renderEditImagePreview()
@@ -2387,8 +2394,7 @@ function openEditModal(product) {
 
 function closeEditModal() {
   editingProduct = null
-  editKeptImages = []
-  editNewImageFiles = []
+  editPhotos = []
   editNewDigitalFiles = []
   editKeptDigitalFiles = []
   document.getElementById('edit-modal').style.display = 'none'
@@ -3340,35 +3346,20 @@ function initAdminPortal() {
   document.getElementById('upload-image').addEventListener('change', (e) => {
     uploadNewImageFiles = uploadNewImageFiles.concat(Array.from(e.target.files))
     e.target.value = '' // reset so reopening the picker starts a fresh native selection instead of showing a stale filename
-    renderPickedImagesPreview(uploadNewImageFiles, document.getElementById('upload-image-preview'))
+    renderPhotoList(uploadNewImageFiles, document.getElementById('upload-image-preview'))
   })
 
-  document.getElementById('upload-image-preview').addEventListener('click', (e) => {
-    const removeBtn = e.target.closest('.admin-image-remove-btn')
-    if (!removeBtn) return
-    uploadNewImageFiles.splice(parseInt(removeBtn.getAttribute('data-idx'), 10), 1)
-    renderPickedImagesPreview(uploadNewImageFiles, document.getElementById('upload-image-preview'))
-  })
+  const renderUploadPhotos = () => renderPhotoList(uploadNewImageFiles, document.getElementById('upload-image-preview'))
+  wirePhotoList(document.getElementById('upload-image-preview'), () => uploadNewImageFiles, renderUploadPhotos)
 
+  // New picks join the same list as the saved photos, so any of them can be moved.
   document.getElementById('edit-image').addEventListener('change', (e) => {
-    editNewImageFiles = editNewImageFiles.concat(Array.from(e.target.files))
+    editPhotos = editPhotos.concat(Array.from(e.target.files))
     e.target.value = ''
-    renderPickedImagesPreview(editNewImageFiles, document.getElementById('edit-image-new-preview'))
-  })
-
-  document.getElementById('edit-image-new-preview').addEventListener('click', (e) => {
-    const removeBtn = e.target.closest('.admin-image-remove-btn')
-    if (!removeBtn) return
-    editNewImageFiles.splice(parseInt(removeBtn.getAttribute('data-idx'), 10), 1)
-    renderPickedImagesPreview(editNewImageFiles, document.getElementById('edit-image-new-preview'))
-  })
-
-  document.getElementById('edit-image-preview').addEventListener('click', (e) => {
-    const removeBtn = e.target.closest('.admin-image-remove-btn')
-    if (!removeBtn) return
-    editKeptImages.splice(parseInt(removeBtn.getAttribute('data-idx'), 10), 1)
     renderEditImagePreview()
   })
+
+  wirePhotoList(document.getElementById('edit-image-preview'), () => editPhotos, renderEditImagePreview)
 
   document.getElementById('upload-file').addEventListener('change', (e) => {
     uploadNewDigitalFiles = uploadNewDigitalFiles.concat(Array.from(e.target.files))
@@ -3551,14 +3542,12 @@ function initAdminPortal() {
       const landingSlot = await resolveLandingSlot('edit-landing-slot', id)
       const { pricingMode, priceCents, offerMinCents, offerMaxCents } = readPricingModeFields('edit', price)
 
-      // New photos are appended to whatever's left in editKeptImages (the
-      // admin can remove individual existing photos via the × on each
-      // thumbnail, but simply adding more never drops the old ones). This
-      // also folds the legacy image_2_url/image_3_url columns into
-      // gallery_images going forward, since they're always recomputed here.
-      const newPhotos = await processImageFiles(editNewImageFiles)
+      // Saved in the order shown: newly picked files are uploaded and dropped
+      // back into their places. This also folds the legacy image_2_url /
+      // image_3_url columns into gallery_images.
+      const newPhotos = await processImageFiles(editPhotos.filter(p => typeof p !== 'string'))
       const newPhotoUrls = newPhotos.coverUrl ? [newPhotos.coverUrl, ...(newPhotos.galleryImages || [])] : []
-      const allImages = [...editKeptImages, ...newPhotoUrls]
+      const allImages = editPhotos.map(p => typeof p === 'string' ? p : newPhotoUrls.shift())
       const coverUrl = allImages[0] || null
       const galleryImages = allImages.length > 1 ? allImages.slice(1) : null
       const image2Url = null

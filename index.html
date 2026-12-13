@@ -1938,6 +1938,52 @@
         background: #ff4d4d;
       }
 
+      .admin-image-preview .photo-thumb,
+      .admin-image-preview .photo-thumb img {
+        width: 72px;
+      }
+
+      .admin-image-preview .photo-thumb {
+        height: auto;
+      }
+
+      .admin-image-preview .photo-thumb img {
+        height: 72px;
+        display: block;
+      }
+
+      .photo-main-tag {
+        position: absolute;
+        left: 2px;
+        top: 54px;
+        padding: 0 3px;
+        background: #e8b923;
+        color: #000;
+        font-size: 0.55rem;
+        font-weight: bold;
+      }
+
+      .photo-moves {
+        display: flex;
+        gap: 2px;
+        margin-top: 2px;
+      }
+
+      .photo-move-btn {
+        flex: 1;
+        height: 1.7rem;
+        background: #222;
+        color: #fff;
+        border: 1px solid #555;
+        cursor: pointer;
+        padding: 0;
+      }
+
+      .photo-move-btn:disabled {
+        opacity: 0.3;
+        cursor: default;
+      }
+
       .admin-file-chip-list {
         display: flex;
         flex-direction: column;
@@ -3113,7 +3159,7 @@
                   <button type="button" id="upload-printful-lookup-btn" class="admin-btn admin-btn-small">Look Up Printful IDs</button>
                   <p class="field-hint">Fulfilled by Printful instead of self-shipped. Paste the IDs given to you here. For the Printful category, the sizes shown to buyers come from these IDs' own S:/M:/L: labels — the Sizes box above doesn't apply.</p>
                 </div>
-                <label class="admin-file-label" for="upload-image">Product Photos (select multiple — first is the main photo)</label>
+                <label class="admin-file-label" for="upload-image">Product Photos (select multiple — the arrows set the order, first is the main photo)</label>
                 <div id="upload-image-preview" class="admin-image-preview"></div>
                 <input type="file" id="upload-image" class="admin-input" accept="image/*" multiple>
                 <label class="admin-file-label" for="upload-file">Digital File(s) — audio, PDF, or image (optional; select multiple to bundle as a .zip)</label>
@@ -3301,11 +3347,10 @@
                 <button type="button" id="edit-printful-lookup-btn" class="admin-btn admin-btn-small">Look Up Printful IDs</button>
                 <p class="field-hint">Fulfilled by Printful instead of self-shipped. Paste the IDs given to you here. For the Printful category, the sizes shown to buyers come from these IDs' own S:/M:/L: labels — the Sizes box above doesn't apply.</p>
               </div>
-              <label class="admin-file-label">Current Photos (click × to remove one)</label>
+              <label class="admin-file-label">Photos (arrows change the order, × removes; first is the main photo)</label>
               <span id="edit-image-current-info" class="field-status"></span>
               <div id="edit-image-preview" class="admin-image-preview"></div>
-              <label class="admin-file-label" for="edit-image">Add More Photos (optional — added to the photos above, doesn't replace them)</label>
-              <div id="edit-image-new-preview" class="admin-image-preview"></div>
+              <label class="admin-file-label" for="edit-image">Add More Photos (optional — added after the photos above, then move them where you want)</label>
               <input type="file" id="edit-image" class="admin-input" accept="image/*" multiple>
               <label class="admin-file-label">Current Digital File(s) (click × to remove one)</label>
               <div id="edit-file-current-preview" class="admin-file-chip-list"></div>
