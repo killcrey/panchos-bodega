@@ -40,8 +40,8 @@ function pathFromUrl(url: string | null | undefined): string | null {
 // Mirrored in stripe-webhook and secure-download.
 async function digitalSources(supabase: any, product: any): Promise<any[]> {
   if (!product?.id) return [product]
-  const { data: row } = await supabase.from('products').select('kunaki_ids, includes_download_of').eq('stripe_product_id', product.id).maybeSingle()
-  if (!row?.kunaki_ids?.length) return [product]
+  const { data: row } = await supabase.from('products').select('disc_ids, includes_download_of').eq('stripe_product_id', product.id).maybeSingle()
+  if (!row?.disc_ids?.length) return [product]
   if (!row.includes_download_of?.length) return []
   const { data: albums } = await supabase.from('products').select('title, stripe_product_id').in('id', row.includes_download_of)
   return (albums || []).filter((a: any) => a.stripe_product_id).map((a: any) => ({ id: a.stripe_product_id, name: a.title }))

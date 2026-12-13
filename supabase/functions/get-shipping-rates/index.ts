@@ -111,15 +111,16 @@ async function fetchPrintfulRates(toAddress: any, printfulItems: { variant_id: n
   })).sort((a: any, b: any) => a.amount - b.amount)
 }
 
-// CDs / cassettes (products.kunaki_ids) are quoted live from the manufacturer.
+// CDs / cassettes (products.disc_ids) are quoted live from the manufacturer.
 // The customer only ever sees the carrier's service name. Mirrored in
 // get-shipping-rates and create-checkout-session; keep the two in step.
-async function fetchKunakiRates(toAddress: any, qtyById: Record<string, number>) {
+async function fetchDiscRates(toAddress: any, qtyById: Record<string, number>) {
   const unavailable = 'Shipping for CDs and cassettes is not available for that address right now.'
-  if (String(toAddress?.country || '').toUpperCase() !== 'US') throw new Error('CDs and cassettes ship within the US only.')
+  const country = String(toAddress?.country || '').toUpperCase()
+  if (country !== 'US' && country !== 'CA') throw new Error('CDs and cassettes ship to the US and Canada only.')
   const params = new URLSearchParams({
-    RequestType: 'ShippingOptions', Country: 'United States',
-    State_Province: String(toAddress.state), PostalCode: String(toAddress.zip).trim().slice(0, 5),
+    RequestType: 'ShippingOptions', Country: country === 'CA' ? 'Canada' : 'United States',
+    State_Province: String(toAddress.state), PostalCode: country === 'CA' ? String(toAddress.zip).trim() : String(toAddress.zip).trim().slice(0, 5),
   })
   for (const [id, qty] of Object.entries(qtyById)) { params.append('ProductId', id); params.append('Quantity', String(qty)) }
   const controller = new AbortController()
@@ -127,6 +128,10 @@ async function fetchKunakiRates(toAddress: any, qtyById: Record<string, number>)
   let body = ''
   try {
     body = await (await fetch(`https://Kunaki.com/HTTPService.ASP?${params}`, { signal: controller.signal })).text()
+  } catch (err) {
+    // A raw fetch error names the URL, and this message reaches the shopper.
+    console.error('CD / cassette shipping quote failed', err)
+    throw new Error(unavailable)
   } finally {
     clearTimeout(timer)
   }
@@ -172,7 +177,7 @@ serve(async (req) => {
     const productIds = [...new Set(items.map((i: any) => i.productId))]
     const { data: products, error: productsError } = await supabase
       .from('products')
-      .select('id, title, weight_oz, printful_variant_map, published, kunaki_ids')
+      .select('id, title, weight_oz, printful_variant_map, published, disc_ids')
       .in('id', productIds)
 
     if (productsError) throw productsError
@@ -187,7 +192,7 @@ serve(async (req) => {
     let totalWeightOz = 0
     const printfulLineItems: { variant_id: number; quantity: number }[] = []
 
-    const kunakiQty: Record<string, number> = {}
+    const discQty: Record<string, number> = {}
 
     for (const item of items) {
       const product = productsById.get(item.productId)
@@ -196,8 +201,8 @@ serve(async (req) => {
 
       const quantity = Math.max(1, parseInt(item.quantity, 10) || 1)
 
-      if (product.kunaki_ids?.length) {
-        for (const id of product.kunaki_ids) kunakiQty[id] = (kunakiQty[id] || 0) + quantity
+      if (product.disc_ids?.length) {
+        for (const id of product.disc_ids) discQty[id] = (discQty[id] || 0) + quantity
       } else if (product.printful_variant_map) {
         const key = item.size || 'default'
         const variant = product.printful_variant_map[key]
@@ -217,15 +222,19 @@ serve(async (req) => {
     const shippoKey = Deno.env.get('SHIPPO_API_KEY')
     const printfulKey = Deno.env.get('PRINTFUL_API_KEY')
 
-    const hasKunaki = Object.keys(kunakiQty).length > 0
-    const [shippoRates, printfulRates, kunakiRates] = await Promise.all([
+    const hasDisc = Object.keys(discQty).length > 0
+    // Only discs leave the US; everything we or Printful ship is US only.
+    if (String(toAddress?.country || '').toUpperCase() !== 'US' && (totalWeightOz > 0 || printfulLineItems.length > 0)) {
+      throw new Error('Only CDs and cassettes ship to Canada. Remove the other items or use a US address.')
+    }
+    const [shippoRates, printfulRates, discRates] = await Promise.all([
       totalWeightOz > 0
         ? (shippoKey ? fetchShippoRates(toAddress, totalWeightOz, shippoKey) : Promise.reject(new Error('Shipping is not configured yet.')))
         : Promise.resolve(null),
       printfulLineItems.length > 0
         ? (printfulKey ? fetchPrintfulRates(toAddress, printfulLineItems, printfulKey) : Promise.reject(new Error('Printful is not configured yet.')))
         : Promise.resolve(null),
-      hasKunaki ? fetchKunakiRates(toAddress, kunakiQty) : Promise.resolve(null),
+      hasDisc ? fetchDiscRates(toAddress, discQty) : Promise.resolve(null),
     ])
 
     let combinedRates: any[]
@@ -252,13 +261,13 @@ serve(async (req) => {
       combinedRates = []
     }
 
-    // CD / cassette part of the quote rides on the id as "~k:<service>".
-    if (kunakiRates) {
-      const tagId = (id: string, service: string) => `${id}~k:${encodeURIComponent(service)}`
+    // CD / cassette part of the quote rides on the id as "~d:<service>".
+    if (discRates) {
+      const tagId = (id: string, service: string) => `${id}~d:${encodeURIComponent(service)}`
       if (combinedRates.length === 0) {
-        combinedRates = kunakiRates.map((r) => ({ id: tagId('', r.service), provider: '', service: r.service, amount: r.amount.toFixed(2), currency: 'USD', estimatedDays: r.estimatedDays }))
+        combinedRates = discRates.map((r) => ({ id: tagId('', r.service), provider: '', service: r.service, amount: r.amount.toFixed(2), currency: 'USD', estimatedDays: r.estimatedDays }))
       } else {
-        const cheapest = kunakiRates[0]
+        const cheapest = discRates[0]
         combinedRates = combinedRates.map((r: any) => ({
           ...r,
           id: tagId(r.id, cheapest.service),

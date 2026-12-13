@@ -78,7 +78,7 @@ export function addToCart(product, { size = null, quantity = 1, offerAmountCents
       quantity: Math.min(quantity, cap),
       weightOz: product.weight_oz != null ? product.weight_oz : null,
       printfulVariantId,
-      kunaki: !!product.kunaki_ids?.length,
+      disc: !!product.disc_ids?.length,
       inventoryCount: product.inventory_count != null ? product.inventory_count : null,
       imageUrl: product.cover_art_url || null,
     })
@@ -128,5 +128,5 @@ export function cartSubtotalCents(cart = getCart()) {
 // category. Apparel, art, music, and pancho picks can each be physical or
 // digital depending on the individual item.
 export function cartHasPhysicalItems(cart = getCart()) {
-  return cart.some(item => (item.weightOz != null && item.weightOz > 0) || item.printfulVariantId != null || item.kunaki)
+  return cart.some(item => (item.weightOz != null && item.weightOz > 0) || item.printfulVariantId != null || item.disc)
 }

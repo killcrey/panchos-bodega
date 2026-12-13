@@ -8,6 +8,7 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2"
 //                               if KUNAKI_AUTO_SUBMIT=true, otherwise emails the owner.
 //   POST ?mode=sync&s=<secret>  hourly pg_cron: poll status, alert, email tracking.
 //   POST (admin JWT)            {orderId, force?}  the admin "Send CD Order" button.
+//   POST ?mode=check&s=<secret>&order=<maker order id>  read-only: proves the login works.
 // An order is CLAIMED (status 'sending') before Kunaki is called, and a call whose
 // outcome is unknown (timeout, garbled reply) becomes 'check' and is never retried
 // automatically. The password only ever travels in the request body.
@@ -63,7 +64,7 @@ async function sendEmail(to: string, subject: string, html: string): Promise<boo
     })
     return res.ok
   } catch (err) {
-    console.error('kunaki-sync: email failed', err)
+    console.error('disc-sync: email failed', err)
     return false
   }
 }
@@ -72,7 +73,7 @@ function alertOwner(row: any, problem: string, detail: string): Promise<boolean>
   const where = [row.shipping_name, [row.shipping_city, row.shipping_state].filter(Boolean).join(', ')].filter(Boolean).join(' - ')
   return sendEmail(Deno.env.get('OWNER_ALERT_EMAIL') ?? '', `CD / cassette order: ${problem}`, `<p><strong>A Bodega CD / cassette order needs attention: ${esc(problem)}</strong></p>
 <p>Store order: ${esc(row.id)}<br>
-${row.kunaki_order_id ? `Kunaki order: ${esc(row.kunaki_order_id)}<br>` : ''}
+${row.disc_order_id ? `Kunaki order: ${esc(row.disc_order_id)}<br>` : ''}
 ${where ? `Ship to: ${esc(where)}<br>` : ''}
 ${detail ? `Detail: ${esc(detail)}` : ''}</p>
 <p><a href="https://bodega.theinvisiblepanchos.com/?mode=admin">Admin (Orders)</a> · <a href="https://kunaki.com/">Kunaki</a></p>`)
@@ -86,10 +87,10 @@ async function submitOrder(supabase: any, orderId: string, force: boolean) {
   const from = force ? ['ready', 'failed', 'check', 'sending'] : ['ready', 'failed']
   const { data: claimed, error: claimError } = await supabase
     .from('orders')
-    .update({ kunaki_status: 'sending', kunaki_error: null, kunaki_sent_at: new Date().toISOString() })
+    .update({ disc_status: 'sending', disc_error: null, disc_sent_at: new Date().toISOString() })
     .eq('id', orderId)
-    .in('kunaki_status', from)
-    .is('kunaki_order_id', null)
+    .in('disc_status', from)
+    .is('disc_order_id', null)
     .is('refund_status', null)
     .select()
   if (claimError) return { ok: false, error: claimError.message }
@@ -97,20 +98,20 @@ async function submitOrder(supabase: any, orderId: string, force: boolean) {
   if (!row) return { ok: false, error: 'This order was already sent, is being sent, or was refunded.' }
 
   const fail = async (status: 'failed' | 'check', message: string) => {
-    await supabase.from('orders').update({ kunaki_status: status, kunaki_error: message.slice(0, 500) }).eq('id', orderId)
+    await supabase.from('orders').update({ disc_status: status, disc_error: message.slice(0, 500) }).eq('id', orderId)
     if (await alertOwner(row, status === 'check' ? 'check Kunaki before resending' : 'was not accepted', message)) {
-      await supabase.from('orders').update({ kunaki_alerted: status }).eq('id', orderId)
+      await supabase.from('orders').update({ disc_alerted: status }).eq('id', orderId)
     }
     return { ok: false, error: message }
   }
 
-  const items = Array.isArray(row.kunaki_items) ? row.kunaki_items : []
-  if (!items.length || !row.shipping_street1 || !row.kunaki_shipping) return await fail('failed', 'The order is missing items, address or shipping method.')
+  const items = Array.isArray(row.disc_items) ? row.disc_items : []
+  if (!items.length || !row.shipping_street1 || !row.disc_shipping) return await fail('failed', 'The order is missing items, address or shipping method.')
 
   const request = `<Order><UserId>${xml(creds.user)}</UserId><Password>${xml(creds.password)}</Password><Mode>${xml(Deno.env.get('KUNAKI_MODE') || 'Live')}</Mode>
 <Name>${xml(row.shipping_name)}</Name><Company></Company><Address1>${xml(row.shipping_street1)}</Address1><Address2>${xml(row.shipping_street2)}</Address2>
 <City>${xml(row.shipping_city)}</City><State_Province>${xml(row.shipping_state)}</State_Province><PostalCode>${xml(row.shipping_zip)}</PostalCode>
-<Country>United States</Country><ShippingDescription>${xml(row.kunaki_shipping)}</ShippingDescription>
+<Country>${row.shipping_country === 'CA' ? 'Canada' : 'United States'}</Country><ShippingDescription>${xml(row.disc_shipping)}</ShippingDescription>
 ${items.map(([id, qty]: [string, number]) => `<Product><ProductId>${xml(id)}</ProductId><Quantity>${xml(qty)}</Quantity></Product>`).join('')}</Order>`
 
   let body: string
@@ -120,13 +121,33 @@ ${items.map(([id, qty]: [string, number]) => `<Product><ProductId>${xml(id)}</Pr
     return await fail('check', `No reply from Kunaki, so the order may or may not have been placed. ${err instanceof Error ? err.message : err}`)
   }
   const code = tag(body, 'ErrorCode')
-  const kunakiOrderId = tag(body, 'OrderId')
-  if (code === '0' && kunakiOrderId) {
-    await supabase.from('orders').update({ kunaki_status: 'submitted', kunaki_order_id: kunakiOrderId, kunaki_error: null, kunaki_alerted: null }).eq('id', orderId)
-    return { ok: true, kunakiOrderId }
+  const discOrderId = tag(body, 'OrderId')
+  if (code === '0' && discOrderId) {
+    await supabase.from('orders').update({ disc_status: 'submitted', disc_order_id: discOrderId, disc_error: null, disc_alerted: null }).eq('id', orderId)
+    return { ok: true, discOrderId }
   }
   if (code && code !== '0') return await fail('failed', tag(body, 'ErrorText') || `Kunaki error ${code}.`)
   return await fail('check', 'Kunaki sent a reply that could not be read.')
+}
+
+// The maker deletes a product nobody has bought for 180 days. Sent on three set
+// days so nothing has to be stored; 2026-12-12 is the proof order, which had them all.
+async function remindUnsold(supabase: any) {
+  if (new Date().getUTCHours() !== 16) return
+  const { data: products } = await supabase.from('products').select('disc_ids').not('disc_ids', 'is', null)
+  const { data: orders } = await supabase.from('orders').select('created_at, disc_items').not('disc_order_id', 'is', null)
+  const due: string[] = []
+  for (const id of new Set<string>((products || []).flatMap((p: any) => p.disc_ids || []))) {
+    const last = Math.max(Date.parse('2026-12-12T12:00:00Z'), ...(orders || [])
+      .filter((o: any) => (o.disc_items || []).some((item: any) => item[0] === id))
+      .map((o: any) => Date.parse(o.created_at)))
+    const days = Math.floor((Date.now() - last) / 86400000)
+    if ([150, 165, 175].includes(days)) due.push(`${id}: no order for ${days} days`)
+  }
+  if (due.length) {
+    await sendEmail(Deno.env.get('OWNER_ALERT_EMAIL') ?? '', 'CD / cassette products about to be deleted',
+      `<p>Kunaki deletes a product that has not been bought for 180 days. Order one copy of each to keep it:</p><p>${due.map(esc).join('<br>')}</p>`)
+  }
 }
 
 function trackingLink(type: string, id: string): string | null {
@@ -138,30 +159,30 @@ function trackingLink(type: string, id: string): string | null {
 async function checkStatus(supabase: any, row: any) {
   const creds = credentials()
   if (!creds) return { order: row.id, error: 'not configured' }
-  const body = await kunaki(`<OrderStatus><UserId>${xml(creds.user)}</UserId><Password>${xml(creds.password)}</Password><OrderId>${xml(row.kunaki_order_id)}</OrderId></OrderStatus>`)
-  const update: Record<string, unknown> = { kunaki_checked_at: new Date().toISOString() }
+  const body = await kunaki(`<OrderStatus><UserId>${xml(creds.user)}</UserId><Password>${xml(creds.password)}</Password><OrderId>${xml(row.disc_order_id)}</OrderId></OrderStatus>`)
+  const update: Record<string, unknown> = { disc_checked_at: new Date().toISOString() }
   const status = tag(body, 'ErrorCode') === '0' ? (tag(body, 'OrderStatus') || '').toUpperCase() : ''
   if (!status) {
     await supabase.from('orders').update(update).eq('id', row.id)
     return { order: row.id, error: tag(body, 'ErrorText') || 'unreadable reply' }
   }
-  update.kunaki_remote_status = status
+  update.disc_remote_status = status
 
   const trackingType = tag(body, 'TrackingType') || ''
   const trackingId = tag(body, 'TrackingId') || ''
   const tracked = trackingId && trackingId.toUpperCase() !== 'NA'
 
   // Unfunded orders sit PENDING and never ship, so that always gets an email.
-  const waited = Date.now() - Date.parse(row.kunaki_sent_at || row.created_at) > 30 * 60 * 1000
-  if ((status === 'DECLINED' || (status === 'PENDING' && waited)) && row.kunaki_alerted !== status) {
+  const waited = Date.now() - Date.parse(row.disc_sent_at || row.created_at) > 30 * 60 * 1000
+  if ((status === 'DECLINED' || (status === 'PENDING' && waited)) && row.disc_alerted !== status) {
     const detail = status === 'PENDING' ? 'It is waiting for payment. Log in to Kunaki and pay it, or add funds to the account.' : 'Kunaki declined the order.'
-    if (await alertOwner(row, status.toLowerCase(), detail)) update.kunaki_alerted = status
+    if (await alertOwner(row, status.toLowerCase(), detail)) update.disc_alerted = status
   }
 
   if (status === 'SHIPPED') {
     if (tracked) {
-      update.kunaki_tracking_type = trackingType
-      update.kunaki_tracking_id = trackingId
+      update.disc_tracking_type = trackingType
+      update.disc_tracking_id = trackingId
     }
     // Close the order unless another parcel (our own label or Printful) is still tracked separately.
     if (!row.shipping_rate_id && !row.printful_order_status && !row.fulfilled_at) update.fulfilled_at = new Date().toISOString()
@@ -170,7 +191,7 @@ async function checkStatus(supabase: any, row: any) {
   // Written before the customer email: a crash must not send that email twice.
   await supabase.from('orders').update(update).eq('id', row.id)
 
-  if (status === 'SHIPPED' && row.kunaki_remote_status !== 'SHIPPED' && row.customer_email) {
+  if (status === 'SHIPPED' && row.disc_remote_status !== 'SHIPPED' && row.customer_email) {
     const link = tracked ? trackingLink(trackingType, trackingId) : null
     await sendEmail(row.customer_email, 'Your Panchos Bodega order has shipped', `<div style="font-family: Helvetica, Arial, sans-serif; max-width: 480px; margin: 0 auto; background: #111; color: #ccc; padding: 2rem; border: 1px solid #333;">
 <h2 style="color: #fff; margin-top: 0;">It's On The Way</h2>
@@ -203,9 +224,9 @@ serve(async (req) => {
       const { data: rows, error } = await supabase
         .from('orders')
         .select('*')
-        .not('kunaki_order_id', 'is', null)
-        .or('kunaki_remote_status.is.null,kunaki_remote_status.not.in.(SHIPPED,DECLINED)')
-        .order('kunaki_checked_at', { ascending: true, nullsFirst: true })
+        .not('disc_order_id', 'is', null)
+        .or('disc_remote_status.is.null,disc_remote_status.not.in.(SHIPPED,DECLINED)')
+        .order('disc_checked_at', { ascending: true, nullsFirst: true })
         .limit(BATCH)
       if (error) throw error
       const results = []
@@ -218,25 +239,33 @@ serve(async (req) => {
       const { data: waiting } = await supabase
         .from('orders')
         .select('*')
-        .in('kunaki_status', ['ready', 'sending'])
-        .is('kunaki_alerted', null)
+        .in('disc_status', ['ready', 'sending'])
+        .is('disc_alerted', null)
         .is('refund_status', null)
         .lt('created_at', stale)
         .limit(BATCH)
       for (const row of waiting || []) {
-        const problem = row.kunaki_status === 'ready' ? 'waiting to be sent' : 'check Kunaki before resending'
-        if (await alertOwner(row, problem, '')) await supabase.from('orders').update({ kunaki_alerted: row.kunaki_status }).eq('id', row.id)
+        const problem = row.disc_status === 'ready' ? 'waiting to be sent' : 'check Kunaki before resending'
+        if (await alertOwner(row, problem, '')) await supabase.from('orders').update({ disc_alerted: row.disc_status }).eq('id', row.id)
       }
+      await remindUnsold(supabase)
       return json({ ok: true, checked: results.length, results })
+    }
+
+    if (mode === 'check') {
+      const creds = credentials()
+      if (!creds) return json({ ok: false, error: 'not configured' })
+      const body = await kunaki(`<OrderStatus><UserId>${xml(creds.user)}</UserId><Password>${xml(creds.password)}</Password><OrderId>${xml(url.searchParams.get('order'))}</OrderId></OrderStatus>`)
+      return json({ ok: tag(body, 'ErrorCode') === '0', error: tag(body, 'ErrorText'), status: tag(body, 'OrderStatus') })
     }
 
     const { orderId, force } = await req.json()
     if (!orderId) throw new Error('Missing order.')
 
     if (mode === 'new' && Deno.env.get('KUNAKI_AUTO_SUBMIT') !== 'true') {
-      const { data: row } = await supabase.from('orders').select('*').eq('id', orderId).eq('kunaki_status', 'ready').is('kunaki_alerted', null).maybeSingle()
+      const { data: row } = await supabase.from('orders').select('*').eq('id', orderId).eq('disc_status', 'ready').is('disc_alerted', null).maybeSingle()
       if (row && await alertOwner(row, 'new order waiting to be sent', 'Open the admin and press "Send CD Order".')) {
-        await supabase.from('orders').update({ kunaki_alerted: 'ready' }).eq('id', orderId)
+        await supabase.from('orders').update({ disc_alerted: 'ready' }).eq('id', orderId)
       }
       return json({ ok: true, waiting: true })
     }
@@ -244,7 +273,7 @@ serve(async (req) => {
     const result = await submitOrder(supabase, orderId, !internal && force === true)
     return json(result, result.ok ? 200 : 400)
   } catch (err) {
-    console.error('kunaki-sync error:', err)
+    console.error('disc-sync error:', err)
     return json({ error: err instanceof Error ? err.message : String(err) }, 500)
   }
 })

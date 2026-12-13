@@ -898,7 +898,7 @@ async function loadAdminOrders() {
     .from('orders')
     .select('*, order_items(*)')
     // An unsent CD order stays listed even if its other parcel already shipped.
-    .or('fulfilled_at.is.null,kunaki_status.in.(ready,sending,failed,check)')
+    .or('fulfilled_at.is.null,disc_status.in.(ready,sending,failed,check)')
     .order('created_at', { ascending: false })
 
   if (error) {
@@ -939,11 +939,11 @@ async function loadAdminOrders() {
     // they're separate parcels handled by separate systems.
     const hasShippoLabel = !!order.shipping_rate_id
     const hasPrintful = !!order.printful_order_status
-    const hasKunaki = !!order.kunaki_status
-    const cdProblem = ['failed', 'check'].includes(order.kunaki_status) || ['PENDING', 'DECLINED'].includes(order.kunaki_remote_status)
-    const cdLabel = order.kunaki_status === 'submitted'
-      ? `CD: ${order.kunaki_remote_status === 'PENDING' ? 'AWAITING PAYMENT' : (order.kunaki_remote_status || 'sent')}`
-      : ({ ready: 'CD: not sent', sending: 'CD: sending', failed: 'CD: FAILED', check: 'CD: CHECK KUNAKI' })[order.kunaki_status]
+    const hasDisc = !!order.disc_status
+    const cdProblem = ['failed', 'check'].includes(order.disc_status) || ['PENDING', 'DECLINED'].includes(order.disc_remote_status)
+    const cdLabel = order.disc_status === 'submitted'
+      ? `CD: ${order.disc_remote_status === 'PENDING' ? 'AWAITING PAYMENT' : (order.disc_remote_status || 'sent')}`
+      : ({ ready: 'CD: not sent', sending: 'CD: sending', failed: 'CD: FAILED', check: 'CD: CHECK FIRST' })[order.disc_status]
     const items = Array.isArray(order.order_items) ? order.order_items : []
     const itemsSummary = items.length > 0
       ? items.map(oi => `${oi.quantity > 1 ? `${oi.quantity} × ` : ''}${oi.product_title}${oi.size ? ` — Size ${oi.size}` : ''}`).join(', ')
@@ -971,15 +971,15 @@ async function loadAdminOrders() {
         ${hasPrintful && order.printful_order_id ? `<br><strong>Printful Order:</strong> #${order.printful_order_id}` : ''}
         ${order.oversold_items ? `<br><strong style="color: #ff4d4d;">Oversold:</strong> ${order.oversold_items} — paid for, but stock was already gone by the time this cleared. Handle manually (refund or backorder).` : ''}
         ${order.refund_status ? `<br><strong>Refund:</strong> ${order.refund_status === 'refunded' ? 'Fully refunded' : 'Partially refunded'}${order.refunded_amount_cents ? ` ($${(order.refunded_amount_cents / 100).toFixed(2)})` : ''}` : ''}
-        ${order.kunaki_order_id ? `<br><strong>Kunaki Order:</strong> #${order.kunaki_order_id}` : ''}
-        ${order.kunaki_error ? `<br><strong>CD Order Error:</strong> ${escapeAttr(order.kunaki_error)}` : ''}
-        ${order.kunaki_tracking_id ? `<br><strong>CD Tracking:</strong> ${escapeAttr(order.kunaki_tracking_type)} ${escapeAttr(order.kunaki_tracking_id)}` : ''}
+        ${order.disc_order_id ? `<br><strong>CD Order Number:</strong> #${order.disc_order_id}` : ''}
+        ${order.disc_error ? `<br><strong>CD Order Error:</strong> ${escapeAttr(order.disc_error)}` : ''}
+        ${order.disc_tracking_id ? `<br><strong>CD Tracking:</strong> ${escapeAttr(order.disc_tracking_type)} ${escapeAttr(order.disc_tracking_id)}` : ''}
         ${order.dispute_status ? `<br><strong style="color: #ff4d4d;">Dispute:</strong> ${order.dispute_status}` : ''}
       </div>
       ${hasShippoLabel ? `<span class="order-status-badge status-${order.label_status}">${statusLabel}</span>` : ''}
       ${hasShippoLabel && order.tracking_status ? `<span class="order-status-badge status-track-${String(order.tracking_status).toLowerCase()}">${({ PRE_TRANSIT: 'Carrier: label created', TRANSIT: 'Carrier: in transit', DELIVERED: 'Carrier: delivered', RETURNED: 'Carrier: RETURNED', FAILURE: 'Carrier: PROBLEM', UNKNOWN: 'Carrier: no scan yet' })[String(order.tracking_status).toUpperCase()] || 'Carrier: ' + order.tracking_status}</span>` : ''}
       ${hasPrintful ? `<span class="order-status-badge status-${order.printful_order_status}">${printfulStatusLabel}</span>` : ''}
-      ${hasKunaki ? `<span class="order-status-badge status-${cdProblem ? 'failed' : 'pending'}">${cdLabel}</span>` : ''}
+      ${hasDisc ? `<span class="order-status-badge status-${cdProblem ? 'failed' : 'pending'}">${cdLabel}</span>` : ''}
       ${order.oversold_items ? `<span class="order-status-badge status-warning">Oversold</span>` : ''}
       ${order.refund_status ? `<span class="order-status-badge status-warning">${order.refund_status === 'refunded' ? 'Refunded' : 'Partial Refund'}</span>` : ''}
       ${order.dispute_status ? `<span class="order-status-badge status-warning">Dispute: ${order.dispute_status}</span>` : ''}
@@ -989,11 +989,11 @@ async function loadAdminOrders() {
           : `<button type="button" class="buy-label-btn">${order.label_status === 'failed' ? 'Retry Label' : 'Buy Label'}</button>`
         ) : ''}
         ${hasPrintful && order.printful_order_status === 'failed' && !order.printful_order_id ? `<button type="button" class="retry-printful-btn">Retry Printful Order</button>` : ''}
-        ${['ready', 'failed'].includes(order.kunaki_status) ? `<button type="button" class="send-cd-btn">Send CD Order</button>` : ''}
-        ${['check', 'sending'].includes(order.kunaki_status) ? `<button type="button" class="send-cd-btn" data-force="1">Resend CD Order</button>` : ''}
+        ${['ready', 'failed'].includes(order.disc_status) ? `<button type="button" class="send-cd-btn">Send CD Order</button>` : ''}
+        ${['check', 'sending'].includes(order.disc_status) ? `<button type="button" class="send-cd-btn" data-force="1">Resend CD Order</button>` : ''}
         ${order.tracking_url ? `<a href="${order.tracking_url}" target="_blank" rel="noopener noreferrer">Track</a>` : ''}
         ${hasShipping ? `<button type="button" class="edit-address-btn">Edit Address</button>` : ''}
-        ${/* Printful-only orders close themselves: printful-sync sets fulfilled_at when Printful ships. */ hasShipping && !((hasPrintful || hasKunaki) && !hasShippoLabel) ? `<button type="button" class="mark-shipped-btn">Mark Shipped</button>` : ''}
+        ${/* Printful-only orders close themselves: printful-sync sets fulfilled_at when Printful ships. */ hasShipping && !((hasPrintful || hasDisc) && !hasShippoLabel) ? `<button type="button" class="mark-shipped-btn">Mark Shipped</button>` : ''}
       </div>
       ${hasShipping ? `
         <div class="order-address-edit" style="display: none; margin-top: 0.6rem; padding-top: 0.6rem; border-top: 1px solid rgba(255,255,255,0.15);">
@@ -1037,11 +1037,11 @@ async function loadAdminOrders() {
     if (sendCdBtn) {
       sendCdBtn.addEventListener('click', async () => {
         const force = sendCdBtn.dataset.force === '1'
-        if (force && !confirm('Check your Kunaki account first. If this order is already listed there, resending would ship it twice. Resend it?')) return
+        if (force && !confirm('Check your CD maker account first. If this order is already listed there, resending would ship it twice. Resend it?')) return
         const label = sendCdBtn.textContent
         sendCdBtn.disabled = true
         sendCdBtn.textContent = 'Sending...'
-        const { error: fnError } = await supabase.functions.invoke('kunaki-sync', { body: { orderId: order.id, force } })
+        const { error: fnError } = await supabase.functions.invoke('disc-sync', { body: { orderId: order.id, force } })
         if (fnError) {
           alert(await describeFunctionError(fnError))
           sendCdBtn.disabled = false
@@ -1936,7 +1936,7 @@ function updatePricingModeUI(prefix) {
 function readCdFields(prefix, category) {
   if (category !== 'music') return {}
   const list = id => document.getElementById(`${prefix}-${id}`).value.split(',').map(s => s.trim()).filter(Boolean)
-  const ids = list('kunaki-ids').map(s => s.toUpperCase())
+  const ids = list('disc-ids').map(s => s.toUpperCase())
   const badId = ids.find(s => !/^[A-Z0-9]{10}$/.test(s))
   if (badId) throw new Error(`"${badId}" is not a 10-character product ID.`)
   const albums = list('includes-download').map(slug => {
@@ -1944,7 +1944,7 @@ function readCdFields(prefix, category) {
     if (!album) throw new Error(`No product has the page name "${slug}".`)
     return album.id
   })
-  return { kunaki_ids: ids.length ? ids : null, includes_download_of: albums.length ? albums : null }
+  return { disc_ids: ids.length ? ids : null, includes_download_of: albums.length ? albums : null }
 }
 
 // Reads price_cents/pricing_mode/offer bounds together since they're
@@ -2353,7 +2353,7 @@ function openEditModal(product) {
   document.getElementById('edit-sizes').value = product.sizes || ''
   document.getElementById('edit-weight').value = product.weight_oz != null ? product.weight_oz : ''
   document.getElementById('edit-printful-variants').value = formatPrintfulVariantMap(product.printful_variant_map)
-  document.getElementById('edit-kunaki-ids').value = (product.kunaki_ids || []).join(', ')
+  document.getElementById('edit-disc-ids').value = (product.disc_ids || []).join(', ')
   document.getElementById('edit-includes-download').value = (product.includes_download_of || []).map(id => adminProductsCache.find(p => p.id === id)?.slug).filter(Boolean).join(', ')
   document.getElementById('edit-pricing-mode').value = product.pricing_mode || 'standard'
   document.getElementById('edit-offer-min').value = product.offer_min_cents != null ? (product.offer_min_cents / 100).toFixed(2) : ''
@@ -2844,11 +2844,19 @@ function initCartModal() {
 // covering the entire cart — physical and digital items alike.
 let selectedShippingRateId = null
 let stripeAddressElementPromise = null
+let stripeAddressCountries = ''
 
 // Created and mounted once, then reused for every time the modal opens —
 // Stripe Elements aren't meant to be torn down and recreated repeatedly.
 function getAddressElement() {
+  const countries = shippingCountries()
+  // The country list is fixed when the form is built, so rebuild it if the cart changed it.
+  if (stripeAddressElementPromise && stripeAddressCountries !== countries.join()) {
+    stripeAddressElementPromise.then(element => element.destroy())
+    stripeAddressElementPromise = null
+  }
   if (!stripeAddressElementPromise) {
+    stripeAddressCountries = countries.join()
     stripeAddressElementPromise = loadStripe(stripePublishableKey).then(stripe => {
       const elements = stripe.elements({
         appearance: {
@@ -2870,7 +2878,7 @@ function getAddressElement() {
       })
       const addressElement = elements.create('address', {
         mode: 'shipping',
-        allowedCountries: ['US'],
+        allowedCountries: countries,
         // Stripe's own free autocomplete only activates when a Payment
         // Element shares the same Elements group or during an active Link
         // session — neither applies here (payment happens on Stripe's own
@@ -2883,6 +2891,12 @@ function getAddressElement() {
     })
   }
   return stripeAddressElementPromise
+}
+
+// Only CDs / cassettes ship to Canada.
+function shippingCountries() {
+  const physical = getCart().filter(i => (i.weightOz != null && i.weightOz > 0) || i.printfulVariantId != null || i.disc)
+  return physical.length > 0 && physical.every(i => i.disc) ? ['US', 'CA'] : ['US']
 }
 
 function openShippingCheckoutModal() {
@@ -2926,7 +2940,7 @@ function initShippingCheckoutModal() {
 
   getRatesBtn.addEventListener('click', async () => {
     const cart = getCart()
-    const physicalItems = cart.filter(i => (i.weightOz != null && i.weightOz > 0) || i.printfulVariantId != null || i.kunaki)
+    const physicalItems = cart.filter(i => (i.weightOz != null && i.weightOz > 0) || i.printfulVariantId != null || i.disc)
     if (physicalItems.length === 0) return
 
     const addressElement = await getAddressElement()
@@ -3055,7 +3069,7 @@ async function generateStripeLink(titleInputId, priceInputId, urlInputId, newDig
   // a buyer-chosen offer — Offer Based is always purchased through the
   // normal cart instead, so this only needs the bare Stripe Product
   // (price_data.product at checkout references it, but never this link).
-  const isDisc = category === 'music' && !!document.getElementById(`${prefix}-kunaki-ids`).value.trim()
+  const isDisc = category === 'music' && !!document.getElementById(`${prefix}-disc-ids`).value.trim()
   const skipPaymentLink = isPrintful || isDisc || pricingMode === 'offer_based'
 
   if (!title) {
@@ -4098,7 +4112,7 @@ async function loadBodega() {
   // it in a public API response makes it discoverable by anyone, with no
   // relationship to the product's current (possibly since-changed) price.
   const { data: products, error } = await supabase.from('products').select(
-    'id, title, type, price_cents, cover_art_url, image_2_url, image_3_url, gallery_images, description, sizes, audio_preview_url, tracklist_snippets, download_files, category, published, coming_soon, inventory_count, weight_oz, domestic_shipping_cents, international_shipping_cents, printful_variant_map, landing_slot, slug, pricing_mode, offer_min_cents, offer_max_cents, created_at, featured_order, sale_price_cents, sale_starts_at, sale_ends_at, kunaki_ids'
+    'id, title, type, price_cents, cover_art_url, image_2_url, image_3_url, gallery_images, description, sizes, audio_preview_url, tracklist_snippets, download_files, category, published, coming_soon, inventory_count, weight_oz, domestic_shipping_cents, international_shipping_cents, printful_variant_map, landing_slot, slug, pricing_mode, offer_min_cents, offer_max_cents, created_at, featured_order, sale_price_cents, sale_starts_at, sale_ends_at, disc_ids'
   ).eq('published', true)
 
   if (error) {

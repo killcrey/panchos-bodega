@@ -42,13 +42,13 @@ export async function runApiAudit({ site, env, ctx }) {
   section('Catalog data (anon REST)')
   // Same explicit column list as the storefront (anon can no longer select * — see
   // migration 20261006220000_restrict_anon_product_columns.sql).
-  const STOREFRONT_COLS = 'id,title,type,price_cents,cover_art_url,image_2_url,image_3_url,gallery_images,description,sizes,audio_preview_url,tracklist_snippets,download_files,category,published,coming_soon,inventory_count,weight_oz,domestic_shipping_cents,international_shipping_cents,printful_variant_map,landing_slot,slug,pricing_mode,offer_min_cents,offer_max_cents,created_at,featured_order,sale_price_cents,sale_starts_at,sale_ends_at,kunaki_ids'
+  const STOREFRONT_COLS = 'id,title,type,price_cents,cover_art_url,image_2_url,image_3_url,gallery_images,description,sizes,audio_preview_url,tracklist_snippets,download_files,category,published,coming_soon,inventory_count,weight_oz,domestic_shipping_cents,international_shipping_cents,printful_variant_map,landing_slot,slug,pricing_mode,offer_min_cents,offer_max_cents,created_at,featured_order,sale_price_cents,sale_starts_at,sale_ends_at,disc_ids'
   const pr = await http(`${SB}/rest/v1/products?select=${STOREFRONT_COLS}&published=eq.true`, { headers: H })
   const products = (await pr.json()) || []
   ctx.products = products
   check('data', 'published products load via anon key', pr.status === 200 && products.length > 0, `${products.length} products`)
   const isService = p => p.category === 'services'
-  const isPhysical = p => (p.weight_oz != null && p.weight_oz > 0) || (p.printful_variant_map && Object.keys(p.printful_variant_map).length > 0) || !!p.kunaki_ids?.length
+  const isPhysical = p => (p.weight_oz != null && p.weight_oz > 0) || (p.printful_variant_map && Object.keys(p.printful_variant_map).length > 0) || !!p.disc_ids?.length
   const hasFiles = p => !!(p.audio_preview_url || (Array.isArray(p.download_files) && p.download_files.length) || (Array.isArray(p.tracklist_snippets) && p.tracklist_snippets.length))
   const mode = p => p.pricing_mode || 'standard'
   const isFree = p => mode(p) === 'free' || (mode(p) === 'standard' && p.price_cents === 0 && !isService(p))

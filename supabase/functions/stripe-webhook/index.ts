@@ -314,8 +314,8 @@ async function buildDownloadBlockForProduct(
 // Mirrored in stripe-webhook and secure-download.
 async function digitalSources(supabase: any, product: any): Promise<any[]> {
   if (!product?.id) return [product]
-  const { data: row } = await supabase.from('products').select('kunaki_ids, includes_download_of').eq('stripe_product_id', product.id).maybeSingle()
-  if (!row?.kunaki_ids?.length) return [product]
+  const { data: row } = await supabase.from('products').select('disc_ids, includes_download_of').eq('stripe_product_id', product.id).maybeSingle()
+  if (!row?.disc_ids?.length) return [product]
   if (!row.includes_download_of?.length) return []
   const { data: albums } = await supabase.from('products').select('title, stripe_product_id').in('id', row.includes_download_of)
   return (albums || []).filter((a: any) => a.stripe_product_id).map((a: any) => ({ id: a.stripe_product_id, name: a.title }))
@@ -853,7 +853,7 @@ serve(async (req) => {
 
         // CD / cassette part of the order, if any (only set for those, so
         // every other order is written exactly as before).
-        const kunakiItems = hasShipping && metadata.kunaki_items ? JSON.parse(metadata.kunaki_items) : null
+        const discItems = hasShipping && metadata.disc_items ? JSON.parse(metadata.disc_items) : null
 
         const { data: order, error: orderError } = await supabase
           .from('orders')
@@ -872,7 +872,7 @@ serve(async (req) => {
             shipping_service: hasShipping ? metadata.shipping_service || null : null,
             shipping_rate_id: hasShipping ? metadata.shipping_rate_id || null : null,
             oversold_items: oversoldTitles.length > 0 ? oversoldTitles.join(', ') : null,
-            ...(kunakiItems ? { kunaki_status: 'ready', kunaki_items: kunakiItems, kunaki_shipping: metadata.kunaki_shipping || null } : {})
+            ...(discItems ? { disc_status: 'ready', disc_items: discItems, disc_shipping: metadata.disc_shipping || null } : {})
           })
           .select()
           .single()
@@ -919,18 +919,18 @@ serve(async (req) => {
           )
         }
 
-        // kunaki-sync sends it (or emails the owner to). A failure here is
+        // disc-sync sends it (or emails the owner to). A failure here is
         // picked up by its hourly run, so it never fails the webhook.
-        if (kunakiItems) {
+        if (discItems) {
           try {
             const secret = encodeURIComponent(Deno.env.get('PRINTFUL_WEBHOOK_SECRET') ?? '')
-            await fetchWithTimeout(`${Deno.env.get('SUPABASE_URL')}/functions/v1/kunaki-sync?mode=new&s=${secret}`, {
+            await fetchWithTimeout(`${Deno.env.get('SUPABASE_URL')}/functions/v1/disc-sync?mode=new&s=${secret}`, {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({ orderId: order.id }),
             }, 25000)
           } catch (err) {
-            console.error('Failed to hand CD order to kunaki-sync for session', session.id, err)
+            console.error('Failed to hand CD order to disc-sync for session', session.id, err)
           }
         }
 
