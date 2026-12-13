@@ -353,7 +353,7 @@ async function sendNewOrderEmail(session: any, lineRows: { title: string; quanti
       headers: { 'Authorization': `Bearer ${resendKey}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({
         from: 'Panchos Bodega <downloads@theinvisiblepanchos.com>',
-        to: [to],
+        to: to.split(',').map((s) => s.trim()).filter(Boolean),
         subject: `New Bodega order: ${money(session.amount_total)}${lineRows[0] ? ` - ${lineRows[0].title}` : ''}`,
         html: `<p><strong>New order: ${money(session.amount_total)}</strong></p><p>${items || 'Items could not be read - check Stripe.'}</p>
 <p>Buyer: ${esc(session.customer_details?.email)}<br>${shipTo ? `Ship to: ${esc(shipTo)}` : 'No shipping (digital)'}</p>

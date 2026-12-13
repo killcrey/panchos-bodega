@@ -60,7 +60,7 @@ async function sendEmail(to: string, subject: string, html: string): Promise<boo
     const res = await fetchWithTimeout('https://api.resend.com/emails', {
       method: 'POST',
       headers: { 'Authorization': `Bearer ${resendKey}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ from: 'Panchos Bodega <downloads@theinvisiblepanchos.com>', to: [to], subject, html }),
+      body: JSON.stringify({ from: 'Panchos Bodega <downloads@theinvisiblepanchos.com>', to: String(to).split(',').map((s) => s.trim()).filter(Boolean), subject, html }),
     })
     return res.ok
   } catch (err) {

@@ -85,7 +85,7 @@ ${detail ? `Detail: ${esc(detail)}<br>` : ''}</p>
       headers: { 'Authorization': `Bearer ${resendKey}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({
         from: 'Panchos Bodega <downloads@theinvisiblepanchos.com>',
-        to: [to],
+        to: to.split(',').map((s) => s.trim()).filter(Boolean),
         subject: `Bodega order ${kind} - needs attention`,
         html,
       }),
