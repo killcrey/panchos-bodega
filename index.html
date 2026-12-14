@@ -810,6 +810,16 @@
 
       .price { color: #00ffcc; font-weight: bold; }
 
+      /* "+ Free download" line on a card and on the product page */
+      .bonus-note { margin: 0.3rem 0 0; font-size: 0.55rem; line-height: 1.3; color: #00ffcc; }
+      .product-view-card .bonus-note { font-size: 0.85rem; }
+
+      /* price on the left, the product's share button on the right */
+      .price-row { display: flex; align-items: center; justify-content: space-between; gap: 0.3rem; }
+      .price-row .price { min-width: 0; }
+      .price-row .share-btn { width: 2rem; height: 2rem; margin: -0.45rem -0.4rem -0.3rem 0; }
+      .product-view-card .price-row .share-btn { width: 2.6rem; height: 2.6rem; margin: -0.2rem 0 0 0; }
+
       .product-title-link {
         color: inherit;
         text-decoration: none;

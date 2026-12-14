@@ -1,7 +1,8 @@
-// Sharing a song: a small bottom sheet with "Share link" and "Image for
-// Stories". The link is the song's own URL (/products/<slug>/<track>/, which has
-// its own social card when prerendered); the Stories image is a 1080x1920
-// card drawn on a canvas, so a fan can post it and add a link sticker.
+// Sharing a song or a product: a small bottom sheet with "Share link" and
+// "Image for Stories". The link is its own URL (/products/<slug>/ or
+// /products/<slug>/<track>/, each with its own social card when prerendered);
+// the Stories image is a 1080x1920 card drawn on a canvas, so a fan can post it
+// and add a link sticker.
 import { PLAYER_ARTIST, slugify, albumDisplayName, albumCredit } from './tracks.js'
 
 // What the share sheet and the Stories card print for a song: the track name,
@@ -221,7 +222,11 @@ function drawStoryCard(meta, cover) {
     ctx.save()
     roundedRectPath(ctx, coverX, coverY, coverSize, coverSize, 28)
     ctx.clip()
-    ctx.drawImage(cover, coverX, coverY, coverSize, coverSize)
+    // Fit the whole picture: product photos aren't always square.
+    const scale = Math.min(coverSize / cover.width, coverSize / cover.height)
+    const w = cover.width * scale
+    const h = cover.height * scale
+    ctx.drawImage(cover, coverX + (coverSize - w) / 2, coverY + (coverSize - h) / 2, w, h)
     ctx.restore()
   }
 
@@ -251,11 +256,12 @@ function drawStoryCard(meta, cover) {
   }
 
   const baseY = 1570
-  if (STORY_TAGLINE) {
+  const tagline = meta.tagline || STORY_TAGLINE
+  if (tagline) {
     ctx.font = `800 34px ${font}`
     ctx.fillStyle = '#00ffcc'
     if ('letterSpacing' in ctx) ctx.letterSpacing = '8px'
-    ctx.fillText(STORY_TAGLINE, STORY_W / 2, baseY - 52)
+    ctx.fillText(tagline, STORY_W / 2, baseY - 52)
     if ('letterSpacing' in ctx) ctx.letterSpacing = '0px'
   }
   ctx.font = `600 40px ${font}`

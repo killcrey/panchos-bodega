@@ -192,3 +192,7 @@ Admin upload/edit forms have "Free digital download with this item": a checkbox 
 
 ## Sale alerts, order-page link, "being made" email (2026-12-12, on request)
 `stripe-webhook` emails `OWNER_ALERT_EMAIL` on every new store order (not tips or service payments). Receipts with downloads link to `success.html?session_id=…&r=1`, which makes fresh links any time; `r=1` stops a return visit emptying the cart, and `secure-download` now refuses refunded or disputed orders. `disc-sync` emails the buyer once when a disc order first gets past PENDING (hourly run). Not built on request: cancelling a sent disc on refund, auto-reorder against the 180-day deletion.
+
+## Share button on every product (2026-12-14, on request)
+The song share sheet (`src/share.js`: link + 1080x1920 Stories image) is now on every product card and product page, as one button beside the price (it replaced the separate album/single button by the player; per-track buttons are unchanged). Non-music items print "NOW AT THE BODEGA" (or "COMING SOON") on the image instead of "HEAR IT FIRST", and the photo is fitted, not stretched. A product added after the last deploy has no prerendered page, so its shared link unfurls generically until the next deploy.
+Found while testing: `src/style.css` is not imported anywhere, so the "+ Free download" styling never applied (huge on phones); it now lives in `index.html`'s `<style>`.

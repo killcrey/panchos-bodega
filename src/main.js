@@ -1341,7 +1341,6 @@ function renderProductMarkup(product, flags, { linkTitle = true, truncateDescrip
         <div class="album-actions">
           <span class="album-label">Preview · ${playableTracks.length} tracks</span>
           <span class="album-actions-right">
-            ${shareBtn(`Share ${playerAlbum}`, `data-share-url="${escapeHtmlText(SITE_URL + productSharePath)}" data-name="${escapeHtmlText(playerAlbum)}" data-album="" data-cover="${escapeHtmlText(playerCover)}"`)}
             <button type="button" class="card-play-btn album-big-play" aria-label="Play preview" ${triggerAttrs(playableTracks[0].url, playableTracks[0].name, playableTracks[0].title, '', playableTracks[0].slug)}>
               <span class="play-icon">${PLAY_ICON_SVG}</span>
             </button>
@@ -1367,7 +1366,6 @@ function renderProductMarkup(product, flags, { linkTitle = true, truncateDescrip
         <button type="button" class="card-play-btn preview-pill" ${triggerAttrs(singleUrl, playerAlbum, '', productSharePath)}>
           <span class="play-icon">${PLAY_ICON_SVG}</span> Play Preview
         </button>
-        ${shareBtn(`Share ${playerAlbum}`, `data-share-url="${escapeHtmlText(SITE_URL + productSharePath)}" data-name="${escapeHtmlText(playerAlbum)}" data-album="" data-cover="${escapeHtmlText(playerCover)}"`)}
       </div>
     `
   }
@@ -1412,6 +1410,13 @@ function renderProductMarkup(product, flags, { linkTitle = true, truncateDescrip
            (isFree ? 'Get It Free' : 'Add to Cart'))))}
       </button>`
 
+  // Every product shares like a song does: its own page link, or an image for
+  // Stories. A music release keeps the song card's tagline; anything else says
+  // where to get it.
+  const isRelease = getPlayableTracks(product).length > 0 || isAudioUrl(product.audio_preview_url)
+  const storyTagline = isComingSoon ? 'COMING SOON' : (isRelease ? '' : 'NOW AT THE BODEGA')
+  const productShareHTML = shareBtn(`Share ${playerAlbum}`, `data-share-url="${escapeHtmlText(SITE_URL + productSharePath)}" data-name="${escapeHtmlText(playerAlbum)}" data-album="" data-cover="${escapeHtmlText(availableImages[0] || '')}" data-tagline="${storyTagline}"`)
+
   const titleInner = `<h3 style="margin: 0 0 0.15rem 0; font-size: 0.7rem; line-height: 1.2;">${product.title}</h3>`
   const titleHTML = (linkTitle && product.slug)
     ? `<a href="/products/${product.slug}/" class="product-title-link">${titleInner}</a>`
@@ -1427,7 +1432,10 @@ function renderProductMarkup(product, flags, { linkTitle = true, truncateDescrip
   return `
     ${galleryHTML}
     ${titleHTML}
-    <p class="price" style="margin: 0 0 0.15rem 0; font-size: 0.65rem;">${formattedPrice}</p>
+    <div class="price-row">
+      <p class="price" style="margin: 0 0 0.15rem 0; font-size: 0.65rem;">${formattedPrice}</p>
+      ${productShareHTML}
+    </div>
     <p style="font-size: 0.5rem; letter-spacing: 1px; color: #aaa; margin: 0 0 0.2rem 0;">${(displayCategory(product.category) || 'UNCATEGORIZED').toUpperCase()}</p>
     ${descriptionHTML}
     ${bonusHTML}
@@ -1533,7 +1541,7 @@ function wireProductInteractions(container, product, flags, { enableLightbox = t
     btn.addEventListener('click', (e) => {
       e.stopPropagation()
       const src = btn.closest('.track-item') || btn
-      openShareMenu({ url: src.dataset.shareUrl, name: src.dataset.name, album: src.dataset.album, cover: src.dataset.cover })
+      openShareMenu({ url: src.dataset.shareUrl, name: src.dataset.name, album: src.dataset.album, cover: src.dataset.cover, tagline: src.dataset.tagline })
     })
   })
 
